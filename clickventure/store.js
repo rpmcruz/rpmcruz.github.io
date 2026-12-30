@@ -268,7 +268,10 @@ async function openGame(slug, say, before = () => {}) {
   let text = '';
   for (let i = 0; i < story.length; i += 30000) text += String.fromCharCode(...story.subarray(i, i + 30000));
   window.DATA = { genre: (GAMES.find((game) => game.slug === slug) || {}).genre, ...pack.data, story: btoa(text) };
-  for (let i = 0; i < ENGINES[pack.engine]; i++) await runScript(`engines/${pack.engine}-${i}.js`);
+  // Chromium 53 on a TV remembers how it has read a script. When it reads the one of TADS 3 again, in a later game, that
+  // ends with "Invalid or unexpected token". From an address that it has not seen it reads everything anew.
+  const anew = document.documentElement.classList.contains('tv') ? `?${Date.now()}` : '';
+  for (let i = 0; i < ENGINES[pack.engine]; i++) await runScript(`engines/${pack.engine}-${i}.js${anew}`);
   before(pack.data);
   await runScript('music.js');
   await runScript('page.js');

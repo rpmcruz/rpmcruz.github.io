@@ -40,7 +40,7 @@ GameEngine.load().then(() => {
     voice: saved.voice !== false, // messages are read aloud
     sounds: saved.sounds !== false, // and music
     music: saved.music !== false, // a television has a key for it
-    progress: Number(saved.progress) || 0,
+    progress: (saved.history || []).length ? Number(saved.progress) || 0 : 0,
   };
   function save() {
     let kept = true;
@@ -2935,10 +2935,10 @@ GameEngine.load().then(() => {
     const found = line.match(/score:?\s*(-?\d+)/i) || line.match(/\s(-?\d+)\/\d+\s*$/);
     return found ? `Score: ${found[1]}` : '';
   }
-  // A rough guess: the share of the rooms that were visited. It never goes down.
+  // A rough guess: the share of the other rooms that were visited, so it begins with 0. It never goes down.
   function progress() {
-    if (!rooms.size) return '';
-    state.progress = Math.max(state.progress, Math.round((100 * visited.size) / rooms.size));
+    if (rooms.size < 2) { delete state.progress; return ''; } // nowhere to go
+    state.progress = Math.max(state.progress, Math.round((100 * Math.max(0, visited.size - 1)) / (rooms.size - 1)));
     return `Progress: ${state.progress}%`;
   }
 
