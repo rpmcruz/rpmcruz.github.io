@@ -20,7 +20,7 @@ header p { margin: 0; }
 .game button {
   position: relative; padding: 0; border: 0; background: none; color: #ff8d76; font: inherit; text-decoration: underline; cursor: pointer;
 }
-footer { max-width: 900px; padding: 0 24px 40px; color: #b8b8b8; font-size: 13px; }
+footer { padding: 0 24px 40px; color: #b8b8b8; font-size: 13px; }
 footer b { color: #ececec; }
 summary { cursor: pointer; }
 pre { white-space: pre-wrap; font-size: 12px; }
