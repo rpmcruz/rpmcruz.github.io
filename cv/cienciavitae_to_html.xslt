@@ -190,7 +190,7 @@
 
     <h2>Side projects</h2>
     <ul>
-      <li><a href="https://rpmcruz.github.io/clickventure/">Clickventure</a>: classic text adventures as clickable, illustrated games.</li>
+      <li><a href="https://rpmcruz.github.io/clickventure/">Clickventure</a>: classic interactive fiction with point-and-click graphical interfaces.</li>
       <li><a href="https://rpmcruz.github.io/pthy-textbook/">Price Theory</a>: David D. Friedman's economics textbook, with interactive figures.</li>
       <li><a href="https://rpmcruz.github.io/hansa-web/">Hansa</a>: David D. Friedman's trading game about comparative advantage, for the web.</li>
       <li><a href="https://rpmcruz.github.io/zbasic/">ZBasic</a>: an interpreter for old ZBasic programs, such as David D. Friedman's economics games.</li>
