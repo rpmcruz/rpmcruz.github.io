@@ -21,6 +21,9 @@ async function newerList() {
   if (!reply.ok) throw new Error(`The list of games answered ${reply.status}`);
   const games = await reply.json();
   try { localStorage.setItem(LIST, JSON.stringify(games)); } catch { /* then it is fetched again */ }
+  // What is no longer in the list makes room for others.
+  const listed = new Set([...games.map((game) => game.slug), ...INSIDE]);
+  for (const slug of keptSlugs()) if (!listed.has(slug)) await forget(slug);
 }
 const pictureOf = (game) => (bundled.has(game.slug) ? `pictures/${game.picture}` : PACKS + game.picture);
 
