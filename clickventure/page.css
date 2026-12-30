@@ -19,25 +19,6 @@ body {
   font: 15px/1.5 var(--ui); display: flex; flex-direction: column;
   height: 100dvh; overflow: hidden;
 }
-/* Checkboxes that look like buttons which stay down. */
-#tools label { position: relative; cursor: pointer; font-size: 14px; }
-#tools input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-#tools label span {
-  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 11px;
-  border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .08); color: var(--quiet);
-}
-#highlight + span::before {
-  content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; opacity: .7;
-}
-#tools input:checked + span { color: var(--text); border-color: rgba(255, 255, 255, .45); }
-#highlight:checked + span::before { background: var(--lamp); border-color: var(--lamp); opacity: 1; box-shadow: 0 0 7px var(--lamp); }
-
-#tools span { white-space: nowrap; pointer-events: none; }
-#pin + span svg { transform: rotate(40deg); transition: transform .15s; }
-#pin:checked + span { color: var(--lamp); }
-#pin:checked + span svg { transform: none; }
-#tools input:hover + span { border-color: rgba(255, 255, 255, .5); }
-#tools input:focus-visible + span { outline: 2px solid var(--lamp); outline-offset: 2px; }
 button {
   font: inherit; font-size: 14px; color: var(--text); background: rgba(255, 255, 255, .08);
   border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer;
@@ -61,14 +42,15 @@ main { flex: 1; min-height: 0; display: flex; }
 }
 #bar h1 { font: inherit; margin: 0; overflow: hidden; text-overflow: ellipsis; }
 #progress { text-align: right; padding-right: 24px; }
-/* The right end of the line opens the sidebar, and closes it again: then the arrow points out of the game. */
-#edge {
+/* The right end of the line swaps pictures and text: it shows what one gets. */
+#swap {
   position: absolute; right: 0; top: 0; bottom: 0; aspect-ratio: 1; min-height: 0; padding: 0; border: 0;
   border-radius: 0; background: #000; color: #fff; display: grid; place-items: center;
 }
-#edge:hover, #edge:focus-visible { background: #a8201a; }
-#edge svg { width: 72%; height: 72%; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .15s; }
-#edge[aria-expanded="true"] svg { transform: rotate(180deg); }
+#swap:hover, #swap:focus-visible { background: #a8201a; }
+#swap svg { width: 76%; height: 76%; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+#swap .drawn, body.text #swap .words { display: none; }
+body.text #swap .drawn { display: block; }
 #stage {
   position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #000; user-select: none; container: stage / size;
   -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
@@ -151,7 +133,6 @@ main { flex: 1; min-height: 0; display: flex; }
 }
 #box.waits { animation-delay: var(--wait); animation-fill-mode: both; }
 @keyframes open { from { opacity: 0; transform: scale(.96); } }
-body.pinned #box { display: none; }
 /* The name of the place, in the middle of the upper edge of the frame. */
 #name {
   flex: none; align-self: center; position: relative; margin: 0 20px -11.5px; padding: 0 10px; background: #fff;
@@ -190,14 +171,13 @@ body.pinned #box { display: none; }
   background: rgba(0, 0, 0, .82); color: var(--lamp); font: 23px/1.2 var(--arcade); letter-spacing: .02em;
 }
 #sentence.active { display: flex; }
-body:not(.pinned) #box:not([hidden]) ~ #sentence.closed { display: none; } /* the box says it */
+#box:not([hidden]) ~ #sentence.closed { display: none; } /* the box says it */
 #box:not([hidden]) ~ #sentence, #choices:not([hidden]) ~ #sentence { margin-top: 0; }
-body.pinned #box:not([hidden]) ~ #sentence { margin-top: auto; }
 #sentence button { min-height: 26px; padding: 1px 10px; font: 13px var(--ui); flex: none; }
 
 #choices, .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 #choices { flex: 0 1 auto; justify-content: center; overflow-y: auto; margin-top: auto; padding: 2px min(220px, 30%); scrollbar-width: thin; }
-body:not(.pinned) #box:not([hidden]) ~ #choices { margin-top: 0; }
+#box:not([hidden]) ~ #choices { margin-top: 0; }
 #choices button { background: #eee; color: var(--ink); text-align: left; box-shadow: 0 2px 12px rgba(0, 0, 0, .5); }
 #choices button:hover { background: #fff; }
 #choices b { color: #a8201a; }
@@ -266,33 +246,51 @@ button.word:hover { color: #fff; text-decoration: underline; text-underline-offs
   #choices { padding-inline: 0; }
 }
 
-/* The sidebar: over the game for a moment, or next to it when it is pinned. */
-#panel {
-  position: fixed; z-index: 4; right: 0; top: 27px; bottom: 0; /* below the line with the title */ width: min(420px, 94vw); display: none; flex-direction: column;
-  background: #181818; border-left: 1px solid rgba(255, 255, 255, .4); box-shadow: -12px 0 50px rgba(0, 0, 0, .6);
-  clip-path: inset(0 0 0 -62px); /* no shadow on the line with the title */
+/* In the other corner: what is shown, read aloud and played. A line goes through what is off. */
+#tools { position: fixed; z-index: 4; right: 12px; bottom: 12px; display: flex; }
+#tools label { position: relative; margin-left: 6px; }
+#tools input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#tools span {
+  display: block; width: 44px; height: 44px; padding: 8px; border-radius: 8px; color: var(--quiet); pointer-events: none;
+  background: rgba(16, 16, 16, .78); border: 2px solid rgba(255, 255, 255, .3);
 }
-body.open #panel { display: flex; animation: slide .15s ease-out; }
-@keyframes slide { from { transform: translateX(40px); opacity: 0; } }
-body.pinned #panel {
-  position: static; display: flex; width: auto; flex: 0 0 420px; min-height: 0; border: 0; box-shadow: none; clip-path: none; animation: none;
-}
-#tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 10px 6px; flex: none; }
-#tools :is(button, label span) { font-size: 13px; padding: 5px 7px; }
-#pinLabel { margin-left: auto; }
-#mute { margin: 0; padding: 0 14px 6px; font-size: 12.5px; color: var(--quiet); }
+#tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#tools input:checked + span { color: #fff; border-color: rgba(255, 255, 255, .7); }
+#tools input:checked + span .off { display: none; }
+#tools input:hover + span { background: rgba(48, 48, 48, .92); border-color: #fff; }
+#tools input:focus-visible + span { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #tools input:disabled + span { opacity: .4; }
-#kept { margin: 0; padding: 0 14px 8px; font-size: 12.5px; color: var(--quiet); border-bottom: 1px solid var(--line); }
-#log { flex: 1 1 0; min-height: 90px; overflow-y: auto; padding: 14px 18px; font: 17px/1.55 var(--story); overflow-wrap: anywhere; }
-.turn { margin: 0 0 14px; white-space: pre-wrap; }
+
+/* On the picture only the line to type in, for as long as it is needed. */
+#panel { position: fixed; z-index: 4; display: none; flex-direction: column; background: #181818; }
+body.open #panel {
+  display: flex; left: 50%; bottom: 92px; width: min(620px, 94vw); transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, .4); border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, .7);
+}
+body.open #panel > :not(#command) { display: none; }
+/* Text instead of pictures: the whole story and that line fill the window, below the title. What is behind
+   it keeps its size, so everything is in its place when the pictures come back. */
+body.text #panel { display: flex; left: 0; right: 0; top: 27px; bottom: 0; background: #101010; }
+body.text :is(#stage, #over, #corner, #pouch) { visibility: hidden; }
+body.text #tools .pictures { display: none; }
+#log > *, #actions, #command, #kept, #grid { width: 100%; max-width: 796px; margin-left: auto; margin-right: auto; }
+#log > * { max-width: 760px; }
+#kept { margin-top: 0; margin-bottom: 0; padding: 0 18px 12px; font-size: 12.5px; color: var(--quiet); }
+#log { flex: 1 1 0; min-height: 90px; overflow-y: auto; padding: 18px; font: 19px/1.55 var(--story); overflow-wrap: anywhere; scrollbar-width: thin; }
+.turn { margin-top: 0; margin-bottom: 16px; white-space: pre-wrap; }
 .turn.old { color: var(--quiet); }
 .said { color: var(--lamp); font: 13px/1.6 var(--ui); display: block; }
 .bold { font-weight: 700; }
 .italic { font-style: italic; }
 .mono { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; font-size: 13px; }
-#grid { margin: 0; padding: 10px 18px; overflow: auto; max-height: 45%; flex: none; font: 12px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; border-bottom: 1px solid var(--line); }
-#actions:has(.continue:not([hidden])) { padding: 8px 14px; border-top: 1px solid var(--line); }
-#command { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+#grid { margin-top: 0; margin-bottom: 0; padding: 10px 18px; overflow: auto; max-height: 45%; flex: none; font: 12px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; border-bottom: 1px solid var(--line); }
+#actions { padding: 0 18px; }
+#actions > * { margin: 0 8px 10px 0; }
+#actions #choices { justify-content: flex-start; padding: 0; }
+#actions #choices button { box-shadow: none; }
+#actions #sentence { padding-left: 0; background: none; }
+#actions #sentence.closed { display: none; } /* the story says it */
+#command { display: flex; gap: 8px; padding: 10px 18px 12px; }
 #typed {
   flex: 1; min-width: 0; font: 16px var(--ui); color: var(--text); padding: 6px 11px;
   background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 6px;
@@ -349,23 +347,22 @@ body.pinned #panel {
 #menu > button:hover { background: rgba(255, 255, 255, .2); }
 .chips { max-width: 330px; padding: 7px 5px 4px; }
 #menu > button + .chips { border-top: 1px solid var(--line); margin-top: 4px; }
+body.text #menu .tools { display: flex; flex-wrap: wrap; }
+body.text #menu .tools button { width: auto; height: auto; min-height: 30px; padding: 3px 10px; font: 14px/1.5 var(--ui) !important; }
 
 /* Phones and narrow windows. */
 @media (max-width: 900px) {
-  body.pinned main { flex-direction: column; }
-  body.pinned #scene { flex: 1 1 58%; }
-  body.pinned #panel { flex: 1 1 42%; }
+  body.text :is(#command, #kept) { padding-right: 68px; } /* beside it is the button for the sounds */
 }
 @media (max-width: 900px) and (pointer: coarse) {
   button, .chips button { min-height: 42px; }
-  #edge::after { content: ''; position: absolute; inset: 0 0 -14px -14px; } /* room for a finger */
+  #swap::after { content: ''; position: absolute; inset: 0 0 -14px -14px; } /* room for a finger */
 }
-@media (max-width: 700px) {
-  #tools { gap: 4px; padding: 8px 8px 5px; }
-  #tools button, #tools label { font-size: 13px; }
-  #tools button, #tools label span { padding: 5px 8px; min-height: 38px; }
+@media (max-width: 460px) {
+  #tools label { margin-left: 4px; }
+  #tools span { width: 38px; height: 38px; padding: 6px; }
 }
-@media (max-width: 660px) and (orientation: portrait) { #panel { top: 24px; } }
+@media (max-width: 660px) and (orientation: portrait) { body.text #panel { top: 24px; } }
 @container game (max-width: 660px) and (max-aspect-ratio: 1/1) { /* phones */
   #bar { font-size: 18px; line-height: 24px; }
   #sentence { font-size: 19px; }
@@ -374,6 +371,6 @@ body.pinned #panel {
   #said { font-size: 21px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #stage.arriving :is(#picture, #changes), #box, #pouch, body.open #panel { animation: none; }
+  #stage.arriving :is(#picture, #changes), #box, #pouch { animation: none; }
   #picture, #changes, #changes img { transition: none; }
 }

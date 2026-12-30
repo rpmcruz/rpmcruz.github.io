@@ -36,7 +36,7 @@ GameEngine.load().then(() => {
     history: Array.isArray(saved.history) ? saved.history.map(String) : [],
     ahead: Array.isArray(saved.ahead) ? saved.ahead.map(String) : [], // commands after going back
     highlight: saved.highlight === true,
-    pinned: saved.pinned === true, // the sidebar stays open
+    text: saved.text === true, // the story as text, without pictures
     voice: saved.voice !== false, // messages are read aloud
     sounds: saved.sounds !== false, // and music
     music: saved.music !== false, // a television has a key for it
@@ -58,7 +58,7 @@ GameEngine.load().then(() => {
   function newSeed() { return 1000 + Math.floor(Math.random() * 1e6); }
 
   // A television (see lg/) takes ten times as long for everything, has a place for buttons on the things
-  // in the picture and does not show the sidebar. There the player sees what a key did before the rest is done.
+  // in the picture and has no text mode. There the player sees what a key did before the rest is done.
   const tv = Boolean($('spots'));
   const afterPaint = (run) => requestAnimationFrame(() => setTimeout(run, 0));
   let touched = 0; // when the player last did something
@@ -241,7 +241,7 @@ GameEngine.load().then(() => {
     if (leaving) walk(leaving);
     tell(command, near, room, under);
     if (calm) lookAgain();
-    if (typing) setPanel(false);
+    if (typing) openLine(false);
     if (tv) saveSoon(); else save();
     // The box opens when all that can be seen has happened.
     const moved = Math.max(calm ? 0 : moveThings(before), leaving ? 480 : 0);
@@ -952,7 +952,7 @@ GameEngine.load().then(() => {
     const reading = !$('box').hidden;
     // A television first shows what has happened: another music begins when the box is closed. The last one stays open.
     if (!tv || !reading || !mood || atTheEnd()) { music.mood(mood, felt); music.deep(stayed >= LONG); }
-    music.loud(reading && state.voice ? .55 : 1);
+    music.loud(reading && state.voice && !state.text ? .55 : 1);
   }
   function fear(moved, acted) {
     stayed++;
@@ -986,7 +986,7 @@ GameEngine.load().then(() => {
   }
   // Only when nothing is in front of it: see closeBox().
   function glitter() {
-    if (!fresh.size || still.matches || !scene || (!$('box').hidden && !state.pinned)) return;
+    if (!fresh.size || still.matches || !scene || state.text || !$('box').hidden) return;
     const view = $('view').getBoundingClientRect(), { map, width, height, targets } = scene;
     if ([...fresh].some((one) => !(spriteOf.get(Number(one.split(' ')[1])) || {}).being)) play('sparkle'); // who comes in was heard already
     for (const one of fresh) {
@@ -1030,7 +1030,7 @@ GameEngine.load().then(() => {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   // Where everything can be seen now, on the screen: object -> {box, kind, element}.
   function whereabouts() {
-    if (still.matches || !spriteOf.size) return null;
+    if (still.matches || state.text || !spriteOf.size) return null;
     const places = new Map(), frame = $('view').getBoundingClientRect();
     const sack = $('pouch').hidden && $('sack').getBoundingClientRect();
     if (scene) {
@@ -1169,7 +1169,7 @@ GameEngine.load().then(() => {
   // The picture as it is, before the next one is shown, and which way the player goes.
   function leave(command, exits) {
     if (walking) walking();
-    if (still.matches || picture.hidden || !picture.complete || !picture.naturalWidth) return null;
+    if (still.matches || state.text || picture.hidden || !picture.complete || !picture.naturalWidth) return null;
     const word = command.trim().toLowerCase(), said = SHORT[word] || word.replace(/^(go|walk|run) /, '');
     const exit = exits.find((one) => one.direction === said) || exits.find((one) => one.to === here);
     const step = STEPS[STEPS[sideOf(said)] ? sideOf(said) : exit && sideOf(exit.direction)];
@@ -1289,6 +1289,7 @@ GameEngine.load().then(() => {
       setTimeout(() => {
         if (turns.length !== turn || walking) return;
         play(heardAs, 0, voice);
+        if (state.text) return;
         if (kind === 'quake') {
           $('view').animate([0, -24, 22, -20, 20, -18, 16, -12, 9, -5, 3, 0].map((x, i) => shifted(x, (i % 2 ? .45 : -.4) * Math.abs(x))), { duration: LASTS.quake });
           return;
@@ -1493,6 +1494,13 @@ GameEngine.load().then(() => {
     element.style.top = `${Math.max(6, Math.min(y, innerHeight - box.height - 6))}px`;
   }
 
+  // The menu of a word: below it, or beside it where there is no room for that.
+  function placeBelow({ left, right, bottom }) {
+    const { width, height } = $('menu').getBoundingClientRect();
+    const fits = bottom + height + 10 < innerHeight;
+    place($('menu'), fits ? left : right + width + 14 < innerWidth ? right + 8 : left - width - 8, bottom + 4);
+  }
+
   // A region with a soft edge; the glow is strongest where that is 1/2. `middle` is the
   // point deepest inside, for its name.
   const glows = new Map(), extents = new WeakMap();
@@ -1643,11 +1651,15 @@ GameEngine.load().then(() => {
 
   // The part of the picture that can be seen: its edges are cut off in some windows.
   function visible() {
-    const box = $('view').getBoundingClientRect(), seen = stage.getBoundingClientRect(), bag = $('corner').getBoundingClientRect();
-    const buttons = $('past').hidden ? 1.5 : 1; // its place is kept free for "Go back"
+    const box = $('view').getBoundingClientRect(), seen = stage.getBoundingClientRect();
+    const corner = (element, share = 1) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return { x: left - box.left, y: top - box.top, width: width * share, height };
+    };
     return { across: box.width, down: box.height, left: Math.max(0, seen.left - box.left), highest: Math.max(0, seen.top - box.top),
       lowest: Math.min(box.height, seen.bottom - box.top) - 2, size: Math.max(36, Math.min(80, Math.min(box.width, seen.width) * .068)),
-      bag: { x: bag.left - box.left, y: bag.top - box.top, width: bag.width * buttons, height: bag.height } };
+      // The place of "Go back" is kept free.
+      corners: [corner($('corner'), $('past').hidden ? 1.5 : 1), corner($('tools'))].filter((one) => one.width) };
   }
 
   // A red arrow for every exit: on its region, else where that direction is in a picture
@@ -1664,10 +1676,10 @@ GameEngine.load().then(() => {
   function showArrows() {
     $('arrows').replaceChildren();
     if (!engine || engine.waiting !== 'line' || atTheEnd() || choices().length) return;
-    const seen = visible(), { across, down, left, highest, lowest, size, bag: sack } = seen, taken = [];
+    const seen = visible(), { across, down, left, highest, lowest, size, corners } = seen, taken = [];
     const inside = (x, y) => [Math.max(left + size * .6, Math.min(across - left - size * .6, x)),
       Math.max(highest + size * .5, Math.min(lowest - size * .6, y))];
-    const clear = ([x, y]) => x + size / 2 < sack.x || x - size / 2 > sack.x + sack.width || y + size / 2 < sack.y || y - size / 2 > sack.y + sack.height;
+    const clear = ([x, y]) => corners.every((one) => x + size / 2 < one.x || x - size / 2 > one.x + one.width || y + size / 2 < one.y || y - size / 2 > one.y + one.height);
     const free = ([x, y]) => clear([x, y]) && taken.every((one) => Math.hypot(one[0] - x, (one[1] - y) * 1.3) > size * 1.05);
     // How much of a thing an arrow would cover: the largest share, from 0 to 1.
     const solid = scene ? [...scene.targets].filter(([, target]) => !target.direction).map(([index]) => index) : [];
@@ -1979,7 +1991,7 @@ GameEngine.load().then(() => {
       const box = element.getBoundingClientRect();
       run(element, box.left, box.top - 6);
     });
-    const drawing = drawingOf(thing);
+    const drawing = state.text ? null : drawingOf(thing);
     element.dataset.noun = thing.noun;
     if (thing.object) element.dataset.object = thing.object;
     if (drawing) element.replaceChildren(drawing);
@@ -2191,7 +2203,7 @@ GameEngine.load().then(() => {
 
   // A thing in the hand, large, and what the game says about it. Looking takes no turn.
   function showClosely(thing) {
-    const drawing = drawingOf(thing), command = `examine ${thing.noun}`;
+    const drawing = state.text ? null : drawingOf(thing), command = `examine ${thing.noun}`;
     // Not if this would bring something to light: it is only a look, nothing happens.
     const around = () => everyObject.filter((object) => engine.contains(here, object))
       .map((object) => `${object} in ${engine.parent(object)}`).join();
@@ -2245,20 +2257,27 @@ GameEngine.load().then(() => {
     if (key === 'Escape') {
       if (!menu && !closeBox()) {
         if (!$('pouch').hidden) openPouch(false);
-        else if (sentence) { sentence = null; showStrip(); } else setPanel(false);
+        else if (sentence) { sentence = null; showStrip(); } else openLine(false);
       }
       if (target === $('typed')) target.blur();
       closeMenu();
       asking = null;
       return;
     }
-    if (key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && target !== $('typed')) {
+    if (key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !(target === $('typed') && target.value)) {
       event.preventDefault();
       undo(event.shiftKey ? 1 : -1);
       return;
     }
-    if (target === $('typed') || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-    const own = target.closest('#panel, #menu, #box'); // Enter is for what has the focus there
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (target === $('typed')) {
+      if (state.text && engine.waiting === 'char' && !target.value && key.length === 1) { // there the line always has the focus
+        event.preventDefault();
+        act(key);
+      }
+      return;
+    }
+    const own = target.closest('#panel, #menu, #box, #tools'); // Enter is for what has the focus there
     if (!menu && engine.waiting === 'char') { // "press any key"
       if ((key.length === 1 || key === 'Enter') && !own) {
         event.preventDefault();
@@ -2266,6 +2285,7 @@ GameEngine.load().then(() => {
       }
       return;
     }
+    if (state.text && !menu && key.length === 1 && key !== ' ') { $('typed').focus(); return; } // which gets the letter
     if (!own && (key === 'Enter' || key === ' ') && closeBox()) { event.preventDefault(); return; }
     const arrow = { ArrowUp: 'north', ArrowDown: 'south', ArrowLeft: 'west', ArrowRight: 'east' }[key];
     if (arrow && !menu && !own && engine.waiting === 'line' && !choices().length) {
@@ -2292,7 +2312,7 @@ GameEngine.load().then(() => {
     dismissed = document.body.classList.contains('open') || !$('pouch').hidden;
     if (![$('pouch'), $('sack'), $('menu')].some((one) => one.contains(event.target))) openPouch(false);
     if (!$('menu').contains(event.target) && !surfaces.some((one) => one.contains(event.target))) closeMenu();
-    if (![$('panel'), $('edge'), $('menu')].some((one) => one.contains(event.target))) setPanel(false);
+    if (typing && ![$('panel'), $('menu')].some((one) => one.contains(event.target))) openLine(false);
   });
   addEventListener('resize', () => { closeMenu(); hover(0); });
   new ResizeObserver(() => { showNames(); showSpots(); showArrows(); }).observe(stage);
@@ -2431,9 +2451,11 @@ GameEngine.load().then(() => {
         text.slice(found[last].to, found[last + 1].from) === ' ') last++;
       const words = text.slice(found[i].from, found[last].to);
       if (skip(words) || ofRoom(words, found[i].from)) { i = last; continue; }
-      const link = button(words, (event) => {
+      const link = button(words, () => {
+        const box = link.getClientRects()[0]; // not where the click was: a remote control has no such point
         asking = link.closest('#box') ? { box: told, words } : null;
-        pick(named(words), event.clientX + 4, event.clientY + 8);
+        pick(named(words), box.left, box.bottom + 4);
+        if (!$('menu').hidden) placeBelow(box);
       });
       link.className = 'word';
       link.tabIndex = -1; // there may be many: the buttons and the typed command do the same
@@ -2567,9 +2589,9 @@ GameEngine.load().then(() => {
     hush();
     unread = navigator.userActivation && !navigator.userActivation.hasBeenActive ? text : '';
     if (unread) return;
-    const chosen = speech && state.voice && !state.pinned && voice();
+    const chosen = speech && state.voice && !state.text && voice();
     if (!chosen) {
-      if (state.voice && !state.pinned) late = text;
+      if (state.voice && !state.text) late = text;
       return;
     }
     const plain = text.replace(/\(c\)/gi, '').replace(/[<>\[\]*_=|~^#]+/g, ' ').replace(/-{2,}/g, ', ');
@@ -2585,7 +2607,7 @@ GameEngine.load().then(() => {
     const none = !speech || !voice();
     $('voice').disabled = none;
     $('voice').checked = state.voice && !none;
-    $('mute').hidden = !none;
+    $('voiceLabel').title = none ? 'Nothing is read aloud: this browser has no English voice that works without the internet' : 'Read the messages aloud';
   }
   if (speech) speech.addEventListener('voiceschanged', () => {
     showVoice();
@@ -2652,13 +2674,12 @@ GameEngine.load().then(() => {
     });
     if (engine.error) $('said').textContent = `The game stopped: ${engine.error}.`;
     if ($('icon').firstChild !== told.icon) $('icon').replaceChildren(...(told.icon ? [told.icon] : []));
-    for (const element of document.querySelectorAll('#box .ended')) element.hidden = !over;
     $('box').classList.toggle('long', $('said').textContent.length > 260);
     $('box').hidden = !(told.lines.length || asksKey || over);
   }
   // Whether there was one to close.
   function closeBox() {
-    const open = !$('box').hidden && !state.pinned && engine.waiting === 'line';
+    const open = !$('box').hidden && !state.text && engine.waiting === 'line';
     if (open) {
       const under = told && told.under;
       $('box').hidden = true;
@@ -2683,8 +2704,8 @@ GameEngine.load().then(() => {
     if (engine.waiting === 'char') anyKey();
     else closeBox();
   });
-  for (const element of document.querySelectorAll('#box .ended')) {
-    element.addEventListener('click', () => (element.dataset.does === 'undo' ? showSaves() : restart()));
+  for (const element of document.querySelectorAll('.ended')) {
+    element.addEventListener('click', () => (element.dataset.does !== 'undo' ? restart() : state.text ? undo() : showSaves()));
   }
 
   // The picture for the box: of the thing in the command, else of the first one in the reply.
@@ -2919,6 +2940,7 @@ GameEngine.load().then(() => {
 
     const asksKey = engine.waiting === 'char', over = atTheEnd();
     for (const element of document.querySelectorAll('.continue')) element.hidden = !asksKey;
+    for (const element of document.querySelectorAll('.ended')) element.hidden = !over;
     $('typed').disabled = !engine.waiting; // some games still take a word: "amusing"
     $('typed').placeholder = over ? 'The game has ended' : asksKey ? 'Press a key, or type one' : 'Type any command';
     $('past').hidden = !state.history.length && !state.ahead.length;
@@ -2962,43 +2984,49 @@ GameEngine.load().then(() => {
     save();
   });
 
-  // The sidebar: open for a moment, or pinned.
-  let typing = false; // it was only opened to type something
-  function setPanel(open) {
-    document.body.classList.toggle('pinned', state.pinned);
-    document.body.classList.toggle('open', open && !state.pinned);
-    $('edge').setAttribute('aria-expanded', open || state.pinned);
-    $('edge').title = open || state.pinned ? 'Close' : 'Story, typing and settings';
-    $('pin').checked = state.pinned;
-    if (!open) {
-      typing = false;
-      if ($('panel').contains(document.activeElement)) document.activeElement.blur();
-    }
-    if (open) showLog();
+  $('tools').addEventListener('change', ({ target }) => { // after a click, the keys are for the game again
+    if (!target.matches(':focus-visible')) target.blur();
+  });
+
+  // The line to type in, on the picture for one command. In the text mode it is always there.
+  let typing = false;
+  function openLine(open) {
+    typing = open && !state.text;
+    document.body.classList.toggle('open', typing);
+    if (!open && $('panel').contains(document.activeElement)) document.activeElement.blur();
   }
   function type() {
-    const open = state.pinned || document.body.classList.contains('open');
-    setPanel(true);
-    typing = !open;
+    openLine(true);
     $('typed').focus();
   }
-  $('pin').addEventListener('change', () => {
-    state.pinned = $('pin').checked;
+
+  // Pictures or text: the button at the right end of the title swaps them.
+  function showMode() {
+    const { text } = state, name = text ? 'Pictures instead of text' : 'Text instead of pictures';
+    document.body.classList.toggle('text', text);
+    $('swap').title = name;
+    $('swap').setAttribute('aria-label', name);
+    (text ? $('actions') : $('over')).append($('choices'), $('sentence'));
+  }
+  $('swap').addEventListener('click', () => {
+    closeMenu();
+    openPouch(false);
+    openLine(false);
     hush();
-    typing = false;
-    setPanel(true);
-    save();
-  });
-  $('edge').addEventListener('click', () => {
-    const open = state.pinned || document.body.classList.contains('open');
-    state.pinned = false;
-    setPanel(!open);
-    if (!open) $('highlight').focus({ preventScroll: true });
+    if (walking) walking();
+    state.text = !state.text;
+    showMode();
+    showLog(); // which only now has a size
+    showStrip();
+    $('swap').blur();
+    if (!state.text) glitter();
+    else if (!matchMedia('(pointer: coarse)').matches) $('typed').focus(); // that would open the keyboard of a phone
+    followStory();
     save();
   });
 
   document.body.style.setProperty('--ratio', data.width / data.height);
-  setPanel(false);
+  showMode();
   showVoice();
   document.body.inert = true;
   loadSprites().then(resume).then(() => {
