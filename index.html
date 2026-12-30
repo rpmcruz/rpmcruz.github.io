@@ -22,6 +22,11 @@
           select { font: inherit; width: 100%; }
           .tag { display: inline-block; background: #eee; color: #333; padding: 0 6px; margin: 2px 0; font-size: 0.8em; white-space: nowrap; }
           .tag.active { background: #111; color: #fff; }
+          .projects { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px; }
+          .projects .view { display: block; position: relative; aspect-ratio: 8 / 5; border: 2px solid #111; background: #eee; }
+          .projects img, .projects video { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+          .projects video { opacity: 0; }
+          .projects video.playing { opacity: 1; }
           footer { margin-top: 2em; color: #666; font-size: 0.8em; }
         </style>
 </head>
@@ -440,11 +445,13 @@
 </tbody>
 </table></div>
 <h2>Side projects</h2>
-<ul>
-<li><a href="https://rpmcruz.github.io/clickventure/">Clickventure</a>: classic interactive fiction with point-and-click graphical interfaces.</li>
-<li><a href="https://rpmcruz.github.io/pthy-textbook/">Price Theory</a>: David D. Friedman's economics textbook, with interactive figures.</li>
-<li><a href="https://rpmcruz.github.io/hansa-web/">Hansa</a>: David D. Friedman's trading game about comparative advantage, for the web.</li>
-<li><a href="https://rpmcruz.github.io/zbasic/">ZBasic</a>: an interpreter for old ZBasic programs, such as David D. Friedman's economics games.</li>
+<ul class="projects">
+<li><a href="https://rpmcruz.github.io/clickventure/"><span class="view"><img src="projects/clickventure.webp" alt="" loading="lazy"><video src="projects/clickventure.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>Clickventure</a><br>Classic interactive fiction with point-and-click graphical interfaces.</li>
+<li><a href="https://rpmcruz.github.io/pthy-textbook/"><span class="view"><img src="projects/pthy-textbook.webp" alt="" loading="lazy"><video src="projects/pthy-textbook.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>Price Theory</a><br>David D. Friedman's economics textbook, with interactive figures.</li>
+<li><a href="https://rpmcruz.github.io/hansa-web/"><span class="view"><img src="projects/hansa-web.webp" alt="" loading="lazy"><video src="projects/hansa-web.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>Hansa</a><br>David D. Friedman's trading game about comparative advantage, for the web.</li>
+<li><a href="https://rpmcruz.github.io/zbasic/"><span class="view"><img src="projects/zbasic.webp" alt="" loading="lazy"><video src="projects/zbasic.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>ZBasic</a><br>An interpreter for old ZBasic programs, such as David D. Friedman's economics games.</li>
+<li><a href="https://github.com/rpmcruz/microracers"><span class="view"><img src="projects/microracers.webp" alt="" loading="lazy"><video src="projects/microracers.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>Microracers</a><br>My first computer game (2002-2005): a top-view car race for up to four players.</li>
+<li><a href="https://github.com/rpmcruz/xai"><span class="view"><img src="projects/xai.webp" alt="" loading="lazy"><video src="projects/xai.mp4" muted="muted" loop="loop" playsinline="playsinline" preload="none" aria-hidden="true"></video></span>xAI</a><br>Small, readable implementations of explainability methods and metrics for deep learning.</li>
 </ul>
 <footer>
             Last update: 2026-11-22.
@@ -528,6 +535,18 @@
   });
   update();
 })();
+// Side projects: a clip plays while the mouse is on its picture, or the focus is.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  for (const link of document.querySelectorAll('.projects a')) {
+    const video = link.querySelector('video');
+    const start = () => video.play().catch(() => {});
+    const stop = () => { video.pause(); video.currentTime = 0; video.classList.remove('playing'); };
+    video.addEventListener('playing', () => video.classList.add('playing'));
+    link.addEventListener('pointerenter', e => { if (e.pointerType == 'mouse') start(); });
+    link.addEventListener('pointerleave', stop);
+    link.addEventListener('focus', () => { if (link.matches(':focus-visible')) start(); });
+    link.addEventListener('blur', stop);
+  }
         </script>
 </body>
 </html>
