@@ -1,0 +1,379 @@
+:root {
+  --night: #000;
+  --panel: rgba(24, 24, 24, .9);
+  --line: rgba(255, 255, 255, .16);
+  --text: #ececec;
+  --quiet: #a6a6a6;
+  --lamp: #fff;
+  --pouch: #505050;
+  --ink: #111;
+  --story: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --arcade: Jersey15, var(--story);
+  --ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--night); color: var(--text);
+  font: 15px/1.5 var(--ui); display: flex; flex-direction: column;
+  height: 100dvh; overflow: hidden;
+}
+/* Checkboxes that look like buttons which stay down. */
+#tools label { position: relative; cursor: pointer; font-size: 14px; }
+#tools input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#tools label span {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 11px;
+  border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .08); color: var(--quiet);
+}
+#highlight + span::before {
+  content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; opacity: .7;
+}
+#tools input:checked + span { color: var(--text); border-color: rgba(255, 255, 255, .45); }
+#highlight:checked + span::before { background: var(--lamp); border-color: var(--lamp); opacity: 1; box-shadow: 0 0 7px var(--lamp); }
+
+#tools span { white-space: nowrap; pointer-events: none; }
+#pin + span svg { transform: rotate(40deg); transition: transform .15s; }
+#pin:checked + span { color: var(--lamp); }
+#pin:checked + span svg { transform: none; }
+#tools input:hover + span { border-color: rgba(255, 255, 255, .5); }
+#tools input:focus-visible + span { outline: 2px solid var(--lamp); outline-offset: 2px; }
+button {
+  font: inherit; font-size: 14px; color: var(--text); background: rgba(255, 255, 255, .08);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  min-height: 34px; touch-action: manipulation;
+}
+button:hover:not(:disabled) { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .5); }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+
+/* The game fills the window without gaps: a white line on top as in the early King's Quest
+   games, and the picture. A little of the picture is cut off where the window has another
+   shape; what is then still free shows the same picture out of focus. */
+main { flex: 1; min-height: 0; display: flex; }
+#scene { flex: 1 1 0; min-width: 0; min-height: 0; container: game / size; }
+#game { width: 100%; height: 100%; display: grid; position: relative; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+#frame { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#bar {
+  position: relative; z-index: 3;
+  display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; padding: 0 10px; flex: none;
+  background: #fff; color: var(--ink); font: 21px/27px var(--arcade); white-space: nowrap;
+}
+#bar h1 { font: inherit; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+#progress { text-align: right; padding-right: 24px; }
+/* The right end of the line opens the sidebar, and closes it again: then the arrow points out of the game. */
+#edge {
+  position: absolute; right: 0; top: 0; bottom: 0; aspect-ratio: 1; min-height: 0; padding: 0; border: 0;
+  border-radius: 0; background: #000; color: #fff; display: grid; place-items: center;
+}
+#edge:hover, #edge:focus-visible { background: #a8201a; }
+#edge svg { width: 72%; height: 72%; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .15s; }
+#edge[aria-expanded="true"] svg { transform: rotate(180deg); }
+#stage {
+  position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #000; user-select: none; container: stage / size;
+  -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#view {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: var(--ratio);
+  width: min(max(100cqw, 100cqh * var(--ratio)), 1.12 * min(100cqw, 100cqh * var(--ratio))); box-shadow: 0 0 50px rgba(0, 0, 0, .7);
+}
+#around { position: absolute; inset: -30px; width: calc(100% + 60px); height: calc(100% + 60px); filter: blur(22px) brightness(.5); transition: opacity .5s; }
+#stage.dark #around { opacity: .15; }
+#picture { display: block; width: 100%; height: 100%; transition: filter .5s; -webkit-touch-callout: none; }
+/* Parts of the picture that look different after something has happened. */
+#changes { position: absolute; inset: 0; pointer-events: none; transition: filter .5s; }
+#changes img { position: absolute; opacity: 0; transition: opacity .7s; }
+#changes img.shown { opacity: 1; }
+#changes.at-once img { transition: none; }
+/* Things that lie in the room, but were not there when its picture was painted. */
+#lying { position: absolute; inset: 0; pointer-events: none; transition: filter .5s; }
+/* Each thing stands or lies on its own small shadow. */
+#lying canvas { position: absolute; transform-origin: 50% 100%; filter: drop-shadow(0 .14em .12em rgba(0, 0, 0, .55)) drop-shadow(0 .04em .02em rgba(0, 0, 0, .5)); }
+#lying .coming, #bag .coming .drawing { opacity: 0; }
+/* Somebody of the picture who moves, and the picture without them. */
+.acting { position: absolute; pointer-events: none; transform-origin: 50% 96%; }
+#changes img.behind { opacity: 1; transition: none; }
+#lying canvas { will-change: auto; }
+/* The picture of the room that was just left. */
+.leaving { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; will-change: transform, opacity; }
+/* On their way. */
+.flying { position: fixed; z-index: 7; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
+.flying * { position: absolute; left: 0; top: 0; }
+.flying.parting { width: auto; height: auto; transform-origin: 50% 100%; z-index: 2; }
+#stage.dark :is(#picture, #changes, #lying), .leaving.dark { filter: brightness(.1) saturate(.4); }
+#stage.arriving :is(#picture, #changes, #lying) { animation: arrive .5s ease-out; }
+@keyframes arrive { from { opacity: 0; } }
+#glow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#names span {
+  position: absolute; padding: 1px 7px; border-radius: 4px; font-size: 13px; line-height: 1.4;
+  background: rgba(0, 0, 0, .62); color: rgba(255, 255, 255, .92); pointer-events: none; white-space: nowrap;
+}
+#names { position: absolute; inset: 0; pointer-events: none; }
+/* What is new: see glitter(). The dark edge shows them on a bright wall. */
+#sparks { position: absolute; inset: 0; pointer-events: none; }
+.spark { position: absolute; opacity: 0; }
+.spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.spark path { fill: #fffbe2; stroke: #a35a00; stroke-width: .9; stroke-linejoin: round; }
+/* Arrows to the exits, lying on the ground of the picture. */
+#arrows { position: absolute; inset: 0; pointer-events: none; }
+.arrow {
+  all: unset; position: absolute; transform: translate(-50%, -50%); cursor: pointer; pointer-events: auto; opacity: .9;
+  perspective: 260px; filter: drop-shadow(0 3px 0 #6b0f0b) drop-shadow(0 5px 5px rgba(0, 0, 0, .55)); transition: opacity .15s;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.arrow svg { display: block; width: 100%; height: 100%; overflow: visible; transform: rotateX(48deg) rotateZ(var(--turn)); transition: scale .15s; }
+.arrow.upright svg { transform: rotateZ(var(--turn)) scale(.8); }
+.arrow path { fill: #d9291c; stroke: #ff8d76; stroke-width: 5; stroke-linejoin: round; }
+.arrow:is(:hover, :focus-visible):not(:disabled) {
+  opacity: 1; background: none; filter: drop-shadow(0 3px 0 #6b0f0b) drop-shadow(0 0 7px rgba(255, 255, 255, .85)) drop-shadow(0 5px 5px rgba(0, 0, 0, .55));
+}
+.arrow:is(:hover, :focus-visible) path { fill: #ff5241; stroke: #fff; }
+.arrow:is(:hover, :focus-visible) svg { scale: 1.15; }
+.arrow span {
+  position: absolute; left: 50%; top: 84%; transform: translateX(-50%); font: 20px/1 var(--arcade); color: #fff;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+#noPicture {
+  position: absolute; inset: 0 0 55%; margin: 0; display: grid; place-items: center;
+  padding: 24px; text-align: center; font: italic 24px/1.4 var(--story); color: var(--quiet);
+}
+
+/* On the picture: what the game says, its questions, and the sentence so far. */
+#over {
+  position: absolute; inset: 35px 12px 10px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+}
+#over > * { pointer-events: auto; }
+/* What the game says, in a box as in King's Quest. */
+#box {
+  margin: auto; flex: 0 1 auto; min-height: 0; width: max-content; max-width: min(78%, 640px); display: flex; flex-direction: column; cursor: pointer;
+  background: #fff; border-radius: 3px; padding: 5px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6);
+  animation: open .12s ease-out;
+}
+#box.waits { animation-delay: var(--wait); animation-fill-mode: both; }
+@keyframes open { from { opacity: 0; transform: scale(.96); } }
+body.pinned #box { display: none; }
+/* The name of the place, in the middle of the upper edge of the frame. */
+#name {
+  flex: none; align-self: center; position: relative; margin: 0 20px -11.5px; padding: 0 10px; background: #fff;
+  color: #a8201a; font: 19px/20px var(--arcade); letter-spacing: .02em; white-space: nowrap;
+}
+#name:empty { display: none; }
+#name:not(:empty) + #inner { padding-top: 16px; }
+#inner {
+  flex: 0 1 auto; min-height: 0; border: 3px solid #a8201a; padding: 12px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 16px; align-items: center; min-width: 190px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a8201a transparent;
+}
+#said {
+  grid-column: 2; color: var(--ink); font: 23px/1.2 var(--arcade); letter-spacing: .01em;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#box.long #said { font-size: 20px; }
+#box .mono { font-size: 13px; line-height: 1.35; }
+#box button.word { color: #b3140c; }
+#box button.place { color: #a8201a; }
+#box button.word:hover { color: #e0301f; }
+#icon { width: 112px; height: 112px; position: relative; border: 2px solid var(--ink); outline: 2px solid #8c8c8c; background: #333; }
+#icon:empty { display: none; }
+#icon:empty + #said { grid-column: 1 / -1; }
+#icon > *, #icon canvas { display: block; width: 100%; height: 100%; }
+#icon .inside { position: absolute; right: -9px; bottom: -9px; width: 52px; height: 52px; border: 2px solid #8c8c8c; }
+#after { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center; }
+#after button {
+  margin-top: 12px; color: #fff; background: #a8201a; border: 0; border-radius: 3px; font: 20px/1 var(--arcade); min-height: 32px;
+}
+#after button:hover { background: #7d1511; }
+#box :focus-visible { outline-color: #a8201a; }
+
+#sentence {
+  flex: none; margin: auto 0 0; display: none;
+  gap: 12px; align-items: center; width: max-content; max-width: 94%; padding: 5px 14px; border-radius: 6px;
+  background: rgba(0, 0, 0, .82); color: var(--lamp); font: 23px/1.2 var(--arcade); letter-spacing: .02em;
+}
+#sentence.active { display: flex; }
+body:not(.pinned) #box:not([hidden]) ~ #sentence.closed { display: none; } /* the box says it */
+#box:not([hidden]) ~ #sentence, #choices:not([hidden]) ~ #sentence { margin-top: 0; }
+body.pinned #box:not([hidden]) ~ #sentence { margin-top: auto; }
+#sentence button { min-height: 26px; padding: 1px 10px; font: 13px var(--ui); flex: none; }
+
+#choices, .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+#choices { flex: 0 1 auto; justify-content: center; overflow-y: auto; margin-top: auto; padding: 2px min(220px, 30%); scrollbar-width: thin; }
+body:not(.pinned) #box:not([hidden]) ~ #choices { margin-top: 0; }
+#choices button { background: #eee; color: var(--ink); text-align: left; box-shadow: 0 2px 12px rgba(0, 0, 0, .5); }
+#choices button:hover { background: #fff; }
+#choices b { color: #a8201a; }
+/* In the corner: the bag with what the player carries, "Look around" and "Go back". */
+#corner { position: absolute; z-index: 3; left: 12px; bottom: 12px; display: flex; }
+#corner button + button { margin-left: 8px; }
+#corner button {
+  position: relative; flex: none; width: 64px; height: 64px; padding: 8px; border-radius: 10px;
+  background: rgba(16, 16, 16, .78); border: 2px solid rgba(255, 255, 255, .55); box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+}
+#corner button:hover:not(:disabled), #sack[aria-expanded="true"] { background: rgba(48, 48, 48, .92); border-color: #fff; }
+#corner svg { display: block; width: 100%; height: 100%; overflow: visible; }
+@container game (max-height: 420px) { #corner button { width: 48px; height: 48px; padding: 6px; } } /* a phone on its side */
+#sack .strap { fill: none; stroke: #d6d6d6; stroke-width: 3; }
+#sack .side { fill: #6f6f6f; }
+#sack .body { fill: #a3a3a3; stroke: #f4f4f4; stroke-width: 1.6; }
+#sack .pocket { fill: #787878; stroke: #f4f4f4; stroke-width: 1.4; }
+#sack .line { fill: none; stroke: #f4f4f4; stroke-width: 2; stroke-linecap: round; }
+#look svg, #past svg { fill: none; stroke: #f4f4f4; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#look circle { fill: #f4f4f4; }
+#count {
+  position: absolute; right: -7px; top: -8px; min-width: 24px; padding: 0 5px; border-radius: 12px; background: #a8201a; color: #fff;
+  font: 20px/23px var(--arcade); text-align: center;
+}
+#count:empty { display: none; }
+#pouch {
+  position: absolute; z-index: 4; left: 12px; bottom: 86px; width: min(430px, calc(100% - 24px)); max-height: calc(100% - 130px);
+  display: flex; flex-direction: column; background: var(--pouch); border: 3px solid #e8e8e8; box-shadow: 0 10px 40px rgba(0, 0, 0, .7);
+  transform-origin: 30px 100%; animation: unpack .14s ease-out;
+}
+@keyframes unpack { from { opacity: 0; transform: scale(.8); } }
+#pouch h2 { flex: none; margin: 0; padding: 0 10px; background: #e8e8e8; color: var(--ink); font: 21px/27px var(--arcade); }
+#bag { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); grid-auto-rows: 88px; gap: 6px; align-content: start; }
+#bag { overflow-y: auto; padding: 10px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent; }
+#bag.empty { grid-auto-rows: auto; }
+#bag.empty::before { content: 'Nothing yet.'; grid-column: 1 / -1; justify-self: center; font: italic 16px var(--story); color: #eee; padding: 12px; }
+/* The same small drawings in the menu of a thing, to use one with it. */
+.tools { display: grid; grid-template-columns: repeat(auto-fill, 50px); grid-auto-rows: 50px; gap: 5px; padding: 0 6px 6px; max-height: 172px; max-width: 330px; overflow-y: auto; scrollbar-width: thin; }
+:is(#bag, .tools) button {
+  all: unset; box-sizing: border-box; cursor: pointer; border-radius: 5px; overflow: hidden; display: grid;
+  border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25); touch-action: manipulation;
+}
+.tools button { background: var(--pouch); }
+#menu .tools .other { place-items: center; font-size: 22px; background: none; }
+:is(#bag, .tools) button:is(:hover, :focus-visible) { border-color: var(--lamp); }
+:is(#bag, .tools) button:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; }
+:is(#bag, .tools) button:hover .drawing { filter: brightness(1.15); }
+.undrawn {
+  place-items: center; padding: 3px; text-align: center; font: 12px/1.15 var(--story) !important; color: var(--text) !important;
+  overflow-wrap: anywhere;
+}
+.chips button { min-height: 30px; padding: 3px 10px; white-space: nowrap; }
+.drawing { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; padding: 6%; }
+.drawing.piece { background-image: var(--items); background-repeat: no-repeat; padding: 0; }
+button.word {
+  all: unset; cursor: pointer; font-weight: 700; color: #ff9384;
+}
+button.word:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+
+/* A tall window: the picture at the top, and what the game says below it, as far as it fits. */
+@container game (max-aspect-ratio: 1/1) {
+  #view { top: 0; transform: translate(-50%, 0); }
+  #over { inset-block-end: 86px; }
+  #box { margin-bottom: 0; max-width: 94%; }
+  #box:not([hidden]) ~ #choices { margin-bottom: 0; }
+  #choices { padding-inline: 0; }
+}
+
+/* The sidebar: over the game for a moment, or next to it when it is pinned. */
+#panel {
+  position: fixed; z-index: 4; right: 0; top: 27px; bottom: 0; /* below the line with the title */ width: min(420px, 94vw); display: none; flex-direction: column;
+  background: #181818; border-left: 1px solid rgba(255, 255, 255, .4); box-shadow: -12px 0 50px rgba(0, 0, 0, .6);
+  clip-path: inset(0 0 0 -62px); /* no shadow on the line with the title */
+}
+body.open #panel { display: flex; animation: slide .15s ease-out; }
+@keyframes slide { from { transform: translateX(40px); opacity: 0; } }
+body.pinned #panel {
+  position: static; display: flex; width: auto; flex: 0 0 420px; min-height: 0; border: 0; box-shadow: none; clip-path: none; animation: none;
+}
+#tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 10px 6px; flex: none; }
+#tools :is(button, label span) { font-size: 13px; padding: 5px 7px; }
+#pinLabel { margin-left: auto; }
+#mute { margin: 0; padding: 0 14px 6px; font-size: 12.5px; color: var(--quiet); }
+#tools input:disabled + span { opacity: .4; }
+#kept { margin: 0; padding: 0 14px 8px; font-size: 12.5px; color: var(--quiet); border-bottom: 1px solid var(--line); }
+#log { flex: 1 1 0; min-height: 90px; overflow-y: auto; padding: 14px 18px; font: 17px/1.55 var(--story); overflow-wrap: anywhere; }
+.turn { margin: 0 0 14px; white-space: pre-wrap; }
+.turn.old { color: var(--quiet); }
+.said { color: var(--lamp); font: 13px/1.6 var(--ui); display: block; }
+.bold { font-weight: 700; }
+.italic { font-style: italic; }
+.mono { font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; font-size: 13px; }
+#grid { margin: 0; padding: 10px 18px; overflow: auto; max-height: 45%; flex: none; font: 12px/1.4 ui-monospace, "DejaVu Sans Mono", Consolas, monospace; border-bottom: 1px solid var(--line); }
+#actions:has(.continue:not([hidden])) { padding: 8px 14px; border-top: 1px solid var(--line); }
+#command { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+#typed {
+  flex: 1; min-width: 0; font: 16px var(--ui); color: var(--text); padding: 6px 11px;
+  background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 6px;
+}
+#typed::placeholder { color: var(--quiet); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#label {
+  position: fixed; z-index: 5; pointer-events: none; padding: 3px 9px; border-radius: 5px;
+  background: rgba(0, 0, 0, .9); color: var(--text); font-size: 14px; max-width: 260px;
+  border: 1px solid var(--line);
+}
+/* The rooms to go back to, each as it was then. */
+#saves {
+  width: min(1240px, 94vw); max-width: none; max-height: 92vh; padding: 0; overflow: hidden;
+  background: #161616; color: var(--text); border: 3px solid #e8e8e8; box-shadow: 0 20px 80px #000;
+}
+#saves[open] { display: flex; flex-direction: column; }
+#saves::backdrop { background: rgba(0, 0, 0, .7); }
+#saves header { display: flex; align-items: center; justify-content: space-between; background: #fff; color: var(--ink); padding: 0 4px 0 12px; }
+#saves h2 { font: 24px/34px var(--arcade); margin: 0; }
+#leave { background: none; border: 0; color: inherit; font-size: 24px; line-height: 1; padding: 2px 10px 5px; min-height: 0; }
+#cards {
+  overflow-y: auto; padding: 14px; display: grid; gap: 14px; align-content: start; scrollbar-width: thin;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 37vw), 1fr));
+}
+#cards button {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; min-width: 0; background: #262626;
+  border: 2px solid #3d3d3d;
+}
+#cards button:hover, #cards button:focus-visible { border-color: #fff; background: #333; }
+#cards .one { border-color: #a8201a; }
+#cards .later { opacity: .55; }
+#cards .later:hover, #cards .later:focus-visible { opacity: 1; }
+#cards canvas, #cards i { width: 100%; aspect-ratio: var(--ratio); display: block; background: #000; }
+#cards i { display: grid; place-items: center; font: italic 17px/1.3 var(--story); color: var(--quiet); text-align: center; }
+#cards canvas.dark { filter: brightness(.12) saturate(.4); }
+#cards b { font: 20px/1.1 var(--arcade); padding: 6px 8px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cards span { font-size: 12.5px; color: var(--quiet); padding: 1px 8px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#menu {
+  position: fixed; z-index: 6; display: flex; flex-direction: column; min-width: 150px;
+  background: #181818; border: 1px solid rgba(255, 255, 255, .4); border-radius: 8px;
+  padding: 5px; box-shadow: 0 10px 34px rgba(0, 0, 0, .6); max-height: calc(100dvh - 12px); overflow-y: auto; scrollbar-width: thin;
+}
+#menu p { margin: 0; padding: 3px 10px 5px; font-size: 13px; color: var(--quiet); }
+#menu b { color: var(--lamp); font-weight: 700; }
+#menu > .drawing { width: 160px; height: 160px; margin: 5px auto 4px; border-radius: 6px; }
+#menu .chips ~ p, #menu > button ~ p { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+#menu .told {
+  max-width: 300px; max-height: 130px; overflow-y: auto; white-space: pre-line; color: #b8b8b8;
+  font: 15px/1.4 var(--story); padding-bottom: 8px;
+}
+#menu > button { text-align: left; background: none; border-color: transparent; min-height: 36px; }
+#menu > button:hover { background: rgba(255, 255, 255, .2); }
+.chips { max-width: 330px; padding: 7px 5px 4px; }
+#menu > button + .chips { border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* Phones and narrow windows. */
+@media (max-width: 900px) {
+  body.pinned main { flex-direction: column; }
+  body.pinned #scene { flex: 1 1 58%; }
+  body.pinned #panel { flex: 1 1 42%; }
+}
+@media (max-width: 900px) and (pointer: coarse) {
+  button, .chips button { min-height: 42px; }
+  #edge::after { content: ''; position: absolute; inset: 0 0 -14px -14px; } /* room for a finger */
+}
+@media (max-width: 700px) {
+  #tools { gap: 4px; padding: 8px 8px 5px; }
+  #tools button, #tools label { font-size: 13px; }
+  #tools button, #tools label span { padding: 5px 8px; min-height: 38px; }
+}
+@media (max-width: 660px) and (orientation: portrait) { #panel { top: 24px; } }
+@container game (max-width: 660px) and (max-aspect-ratio: 1/1) { /* phones */
+  #bar { font-size: 18px; line-height: 24px; }
+  #sentence { font-size: 19px; }
+  #inner { padding: 10px 12px; }
+  #icon { width: 84px; height: 84px; }
+  #said { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stage.arriving :is(#picture, #changes), #box, #pouch, body.open #panel { animation: none; }
+  #picture, #changes, #changes img { transition: none; }
+}
