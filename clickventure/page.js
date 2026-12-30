@@ -59,7 +59,7 @@ GameEngine.load().then(() => {
 
   // A television (see lg/) takes ten times as long for everything, has a place for buttons on the things
   // in the picture and has no text mode. There the player sees what a key did before the rest is done.
-  const tv = Boolean($('spots'));
+  const tv = document.documentElement.classList.contains('tv');
   const afterPaint = (run) => requestAnimationFrame(() => setTimeout(run, 0));
   let touched = 0; // when the player last did something
   if (tv) for (const kind of ['focusin', 'click']) addEventListener(kind, () => { touched = performance.now(); }, true);
@@ -1532,7 +1532,7 @@ GameEngine.load().then(() => {
     }
     return glows.get(key);
   }
-  // The point of a thing for its light on a television: near its centre, but well inside it, and only of what
+  // The point of a thing for its light: near its centre, but well inside it, and only of what
   // the window shows. The ends of rows and columns count as the thing's edge. Of several pieces, such as two
   // doors, it is the thickest.
   // Not from glowOf(), which takes a television long.
@@ -1540,12 +1540,16 @@ GameEngine.load().then(() => {
   const middleOf = (index, seen = WHOLE) => (tv ? centreOf(index, seen) : glowOf(index).middle);
   const centres = new WeakMap(); // object map: {index and window: point}
   function centreOf(index, seen) {
-    const { across, down, left, highest, lowest } = seen;
+    const { across, down, left, highest, lowest, corners = [] } = seen;
     const { map, width, height } = scene, extent = extentsOf(map, width).get(index);
     if (!extent) return -1;
     const x0 = Math.max(extent.left, Math.ceil((left / across) * width)), x1 = Math.min(extent.right + 1, Math.floor((1 - left / across) * width));
     const y0 = Math.max(extent.top, Math.ceil((highest / down) * height)), y1 = Math.min(extent.bottom + 1, Math.floor((lowest / down) * height));
-    const key = [index, x0, x1, y0, y1].join();
+    // What lies under the buttons in the corners cannot be clicked; the light keeps a little away from them.
+    const under = corners.map((one) => [(one.x - 10) / across * width, (one.x + one.width + 10) / across * width,
+      (one.y - 10) / down * height, (one.y + one.height + 10) / down * height].map(Math.round));
+    const covered = (x, y) => under.some(([from, to, top, bottom]) => x > from && x < to && y > top && y < bottom);
+    const key = [index, x0, x1, y0, y1, ...under].join();
     if (!centres.has(map)) centres.set(map, {});
     if (key in centres.get(map)) return centres.get(map)[key];
     let centre = -1;
@@ -1556,7 +1560,7 @@ GameEngine.load().then(() => {
       const deep = new Uint16Array(w * h);
       let sumX = 0, sumY = 0, most = 0, first = 0;
       for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1, at = (y0 + (y - 1) * step) * width + x0; x < w - 1; x++, i++, at += step) {
-        if (map[at] !== index) continue;
+        if (map[at] !== index || covered(x0 + (x - 1) * step, y0 + (y - 1) * step)) continue;
         deep[i] = 1 + Math.min(deep[i - 1], deep[i - w]);
       }
       for (let i = deep.length - w - 1; i > w; i--) {
@@ -1621,10 +1625,8 @@ GameEngine.load().then(() => {
   }
   // A white glow that the picture shines through, a little stronger under the mouse.
   function drawGlow() {
-    if (tv) { // that takes it too long: the light on the thing turns red
-      for (const spot of $('spots').children) spot.classList.toggle('lit', [hovered, chosen].includes(Number(spot.dataset.index)));
-      return;
-    }
+    for (const spot of $('spots').children) spot.classList.toggle('lit', [hovered, chosen].includes(Number(spot.dataset.index)));
+    if (tv) return; // the glow takes it too long: the light on the thing turns red
     const context = glow.getContext('2d');
     const shown = scene ? [...scene.targets.keys()].filter((index) =>
       state.highlight || index === hovered || index === chosen) : [];
@@ -1752,12 +1754,11 @@ GameEngine.load().then(() => {
     }
   }
 
-  // On a television the focus goes from thing to thing with the arrow keys (see lg/). So there
-  // each has an unseen button, if the page has a place for them.
+  // A small light on everything in the picture that can be clicked; the mouse goes through it. Each is a button: on a
+  // television the focus goes from one to the next with the arrow keys (see lg/), on a computer with Tab.
   function showSpots() {
-    if (!$('spots')) return;
     $('spots').replaceChildren();
-    if (!scene) return;
+    if (!scene || (state.highlight && !tv)) return; // then each has its name
     const seen = visible(), { across, down, left, highest, lowest } = seen;
     for (const [index, target] of scene.targets) {
       const middle = target.direction ? -1 : centreOf(index, seen); // an exit has an arrow
@@ -2568,51 +2569,29 @@ GameEngine.load().then(() => {
     return left.filter((line, i) => !empty(line) || (i && !empty(left[i - 1])));
   }
 
-  // A deep male voice reads the box. The voices are those of the browser or the system; only
-  // voices on this computer are used, as the others send the text to a server. Browsers stay
-  // silent until the first click or key: then the opening text is read.
-  const speech = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? speechSynthesis : null;
-  const MEN = ['daniel', 'arthur', 'george', 'ryan', 'james', 'david', 'aaron', 'alex', 'mark', 'guy', 'reed', 'rocko', 'eddy',
-    'oliver', 'thomas', 'tom', 'fred', 'ralph', 'lee', 'rishi', 'gordon', 'iom', 'iol', 'tpd', 'rjs', 'gbd'];
-  function voice() {
-    const found = speech.getVoices().filter((one) => one.localService && /^en\b/i.test(one.lang.replace('_', '-')));
-    const rank = (one) => {
-      const words = one.name.toLowerCase().split(/[^a-z]+/).concat(one.voiceURI.toLowerCase().split(/[^a-z]+/));
-      const man = MEN.findIndex((name) => words.includes(name));
-      return man >= 0 ? man : words.includes('male') ? MEN.length : words.includes('female') ? 999 : 100;
-    };
-    return found.sort((a, b) => rank(a) - rank(b))[0];
-  }
-  let unread = '', late = ''; // late: what is to be read once the browser has loaded its voices
-  function hush() { late = ''; if (speech) speech.cancel(); }
+  // A deep male voice reads the box: see web/voice.js. Browsers stay silent until the first click or key: then the
+  // opening text is read. A television does not.
+  let unread = '';
+  const hush = () => narrator.cancel();
   function speak(text) {
     hush();
-    unread = navigator.userActivation && !navigator.userActivation.hasBeenActive ? text : '';
+    unread = '';
+    if (!state.voice || state.text) return;
+    unread = !tv && navigator.userActivation && !navigator.userActivation.hasBeenActive ? text : '';
     if (unread) return;
-    const chosen = speech && state.voice && !state.text && voice();
-    if (!chosen) {
-      if (state.voice && !state.text) late = text;
-      return;
-    }
     const plain = text.replace(/\(c\)/gi, '').replace(/[<>\[\]*_=|~^#]+/g, ' ').replace(/-{2,}/g, ', ');
-    // One sentence or two at a time: some browsers stop in the middle of a long text.
+    // One sentence or two at a time, so that the first is heard soon.
     for (const piece of plain.split(/\n\s*\n/).flatMap((part) => part.replace(/\s+/g, ' ').match(/.{1,220}(?=[.!?:;]["'”’)]*\s|$)\S*|.{1,220}(\s|$)/g) || [])) {
-      if (!/[a-z0-9]/i.test(piece)) continue;
-      const said = new SpeechSynthesisUtterance(piece.trim());
-      Object.assign(said, { voice: chosen, lang: chosen.lang, pitch: .55, rate: .95 });
-      speech.speak(said);
+      if (/[a-z0-9]/i.test(piece)) narrator.speak(piece.trim());
     }
   }
   function showVoice() {
-    const none = !speech || !voice();
+    const none = !narrator.works();
     $('voice').disabled = none;
     $('voice').checked = state.voice && !none;
-    $('voiceLabel').title = none ? 'Nothing is read aloud: this browser has no English voice that works without the internet' : 'Read the messages aloud';
+    $('voiceLabel').title = none ? 'Nothing is read aloud: the voice could not be loaded' : 'Read the messages aloud';
   }
-  if (speech) speech.addEventListener('voiceschanged', () => {
-    showVoice();
-    if (late && voice()) speak(late);
-  });
+  document.addEventListener('narrator', showVoice);
   addEventListener('pagehide', hush);
   for (const kind of ['click', 'keyup']) addEventListener(kind, () => { if (unread) speak(unread); });
   $('sounds').checked = state.sounds;
@@ -2979,8 +2958,9 @@ GameEngine.load().then(() => {
   $('highlight').checked = state.highlight;
   $('highlight').addEventListener('change', () => {
     state.highlight = $('highlight').checked;
-    drawGlow();
     showNames();
+    showSpots();
+    drawGlow();
     save();
   });
 
@@ -3019,7 +2999,7 @@ GameEngine.load().then(() => {
     showLog(); // which only now has a size
     showStrip();
     $('swap').blur();
-    if (!state.text) glitter();
+    if (!state.text) { showSpots(); showArrows(); glitter(); } // around the buttons, which are there again
     else if (!matchMedia('(pointer: coarse)').matches) $('typed').focus(); // that would open the keyboard of a phone
     followStory();
     save();
@@ -3035,6 +3015,7 @@ GameEngine.load().then(() => {
     // The story begins, or it was left at a question.
     if (!state.history.length || engine.waiting !== 'line') tell('', []);
     if (tv) followStory(); // others want a click first
+    else if (state.voice && !state.text) whenIdle(narrator.start, () => true);
     save();
   });
 });
