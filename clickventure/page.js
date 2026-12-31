@@ -2420,9 +2420,11 @@ GameEngine.load().then(() => {
     const own = (command.match(WORD) || []).map(single), text = command.toLowerCase();
     const subjects = near.filter((thing) => [thing.noun, thing.short].some((noun) => noun &&
       (` ${text} `).includes(` ${noun.toLowerCase()} `))).map((thing) => thing.object || thing.noun);
+    // "doorway" in the description of a door: the game says the same of both.
+    const replies = () => (text.match(WORD) || []).map((word) => known.get(word)).filter(Boolean);
     return (words) => {
-      const thing = named(words);
-      return own.includes(single(words.split(' ').pop())) || subjects.includes(thing.object || thing.noun);
+      const thing = named(words), last = words.split(' ').pop();
+      return own.includes(single(last)) || subjects.includes(thing.object || thing.noun) || replies().includes(known.get(last.toLowerCase()));
     };
   }
 
