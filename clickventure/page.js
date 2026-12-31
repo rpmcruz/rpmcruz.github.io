@@ -400,9 +400,15 @@ GameEngine.load().then(() => {
     }
     state.called = [...called];
   }
+  // A telegram in a handbag that is closed: the player may have read of it, but the game shows it only once that is open.
+  function shutAway({ object, noun }) {
+    if (engine.waiting !== 'line' || engine.parent(object) === engine.player) return false;
+    const command = `examine ${noun}`;
+    return refusals.refused(command, ask(command));
+  }
   function carried() {
     const found = new Map(), text = allSeen();
-    const held = everyThing.filter((thing) => thing.object && engine.isCarried(thing.object));
+    const held = everyThing.filter((thing) => thing.object && engine.isCarried(thing.object) && !shutAway(thing));
     const add = (text) => held.filter((thing) => !found.has(thing.object) &&
       (nounSeen(thing.noun, text) || nounSeen(thing.name, text))).forEach((thing) => found.has(thing.object) || found.set(thing.object, thing));
     add(text);
