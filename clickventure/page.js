@@ -64,12 +64,12 @@ GameEngine.load().then(() => {
   const afterPaint = (run) => requestAnimationFrame(() => setTimeout(run, 0));
   let touched = 0; // when the player last did something
   let moving = 0; // until when somebody in the picture moves, which would stop meanwhile
-  if (tv) for (const kind of ['focusin', 'click']) addEventListener(kind, () => { touched = performance.now(); }, true);
+  for (const kind of ['focusin', 'click']) addEventListener(kind, () => { touched = performance.now(); }, true);
   // What can wait until the player sees what has happened. In a game that takes a television long, also until
   // no key was pressed for a moment. wanted(): whether it still matters.
   let pace = 0; // milliseconds that the game took for the last command that was only tried
   function whenIdle(run, wanted) {
-    const left = () => (tv && pace > 40 ? Math.max(touched + 400, moving) - performance.now() : 0);
+    const left = () => (pace > 40 ? Math.max(touched + 400, moving) - performance.now() : 0);
     setTimeout(() => {
       if (!wanted()) return;
       if (left() > 0) whenIdle(run, wanted); else run();
@@ -2209,30 +2209,50 @@ GameEngine.load().then(() => {
   tip($('look'), () => 'Look around');
   tip($('past'), () => 'Go back to a place you were in');
 
-  // ---- what the game understands: the menus show nothing else
+  // ---- what does something: the menus show nothing else
 
-  const understood = new Map(); // command: whether the game knows what is meant, in this room
-  let understoodIn = 0;
+  const worked = new Map(); // command: whether it did something when tried, and after which turn that was
+  let workedIn = 0;
   const tried = (verb, noun) => filled(verb.replace('…', noun), [noun]); // "ask guard about guard": a word that it knows
-  function recognised(command, until = Infinity) { // what there was no time to try counts as understood
-    if (understoodIn !== here) { understood.clear(); understoodIn = here; }
-    if (!understood.has(command)) {
-      if (performance.now() > until) return true;
-      const reply = ask(command);
-      // "What do you want to unlock the door with?" is no refusal.
-      understood.set(command, !reply || Boolean(asksWhich(reply)) || !refusals.refused(command, reply));
-    }
-    return understood.get(command);
+  // Not if the game does not know what is meant, nor if it says what it says about everything: "That's hardly
+  // portable." The build learned these answers for each verb, with * for the thing. Without the time to try: as
+  // before the last turn, or yes.
+  const usual = new Map(Object.keys(data.usual || {}).map((verb) => [verb, data.usual[verb].map((line) =>
+    new RegExp(`^${line.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.{0,50}')}$`))]));
+  const straight = (text) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
+  function works(verb, thing, until = Infinity, command = tried(verb, thing.noun)) {
+    if (workedIn !== here) { worked.clear(); workedIn = here; }
+    const turn = turns[turns.length - 1], last = worked.get(command);
+    if (last && (last.turn === turn || performance.now() > until)) return last.well;
+    if (performance.now() > until) return true;
+    const reply = ask(command), line = straight(firstLine(reply));
+    // "What do you want to unlock the door with?" is no refusal if there is something in the bag. People answer some
+    // questions only.
+    const asks = Boolean(asksWhich(reply)) && (bag.length > 0 || !/\bwith\b[^.!]*\?/i.test(reply));
+    const well = !reply || asks || !(refusals.refused(command, reply) || !(/…/.test(verb) && isBeing(thing)) &&
+      (usual.get(verb) || []).some((one) => one.test(line)));
+    worked.set(command, { turn, well, said: line });
+    return well;
   }
-  // A television tries the verbs while nobody does anything, so that no menu has to wait.
+  // "Moon too high up" is said to every verb, and "enter", "sit on" and "go through" do the same to a forest: each
+  // answer of a thing (its first line) is offered once, with the first verb that gets it.
+  function onlyNew(actions) {
+    const heard = new Set(actions.map((action) => straight(firstLine(ask(action)))));
+    return (verb, thing) => {
+      const { said } = worked.get(tried(verb, thing.noun)) || {};
+      if (!said || (/…/.test(verb) && isBeing(thing))) return true;
+      return !heard.has(said) && Boolean(heard.add(said));
+    };
+  }
+  // The verbs are tried while nobody does anything, so that no menu has to wait.
   function tryVerbs() {
-    if (!tv || engine.waiting !== 'line' || atTheEnd()) return;
+    if (engine.waiting !== 'line' || atTheEnd()) return;
     const left = [], place = here, turn = turns.length;
-    for (const { noun } of [...things, ...bag]) for (const verb of data.verbs) if (noun && places(verb) === 1) left.push(tried(verb, noun));
+    for (const thing of [...things, ...bag]) for (const verb of data.verbs) if (thing.noun && places(verb) === 1) left.push([verb, thing]);
     const wanted = () => here === place && turns.length === turn && engine.waiting === 'line';
     const go = () => {
-      const until = performance.now() + 30;
-      while (left.length && performance.now() < until) recognised(left.shift());
+      const until = performance.now() + (tv ? 30 : 12);
+      while (left.length && performance.now() < until) works(...left.shift());
       if (left.length) whenIdle(go, wanted);
     };
     whenIdle(go, wanted);
@@ -2244,9 +2264,10 @@ GameEngine.load().then(() => {
     // "Take" is not repeated when "take lamp" is suggested.
     const inHand = Boolean(thing.object) && engine.parent(thing.object) === data.player;
     const until = performance.now() + (tv ? 150 : 1000);
-    const useful = (verb) => places(verb) === 1 && recognised(tried(verb, thing.noun), until) && !(inHand && verb === 'take {}') &&
+    const fresh = onlyNew(thing.actions);
+    const useful = (verb) => places(verb) === 1 && works(verb, thing, until) && !(inHand && verb === 'take {}') &&
       !(verb === 'drop {}' && thing.object && !engine.isCarried(thing.object)) &&
-      !thing.actions.some((action) => action.startsWith(filled(verb, []) + ' '));
+      !thing.actions.some((action) => action.startsWith(filled(verb, []) + ' ')) && fresh(verb, thing);
     const chip = (verb) => verbButton(verb, [thing]);
     // "Shoot man" with the pistol in the bag: many games only understand it with the pistol in it.
     const armed = (action) => {
@@ -2260,7 +2281,11 @@ GameEngine.load().then(() => {
       const reply = ask(action);
       return reply && !refusals.refused(action, reply) && !/\bwith\b[^.!]*\?/i.test(reply);
     };
-    const suggested = [].concat(...thing.actions.map((action) => {
+    const helps = (action) => { // "look" and "examine lamp" always do, and with a tool it may be another matter
+      const verb = action.replace(thing.noun, '{}');
+      return !usual.has(verb) || Boolean(armed(action)) || works(verb, thing, until, action);
+    };
+    const suggested = [].concat(...thing.actions.filter(helps).map((action) => {
       const pair = armed(action), verb = KEYS.get(action[0]);
       const tool = pair && button(pair.text, () => act(pair.command));
       if (tool && !understood(action)) return [tool];
@@ -2269,7 +2294,7 @@ GameEngine.load().then(() => {
       return !tool ? [element] : /^(attack|shoot|cut) /.test(action) ? [tool, element] : [element, tool];
     }));
     if (thing.room) { // the place: verbs that need no thing; its exits are the arrows
-      const alone = data.verbs.filter((verb) => !places(verb) && !['look', 'inventory'].includes(verb) && recognised(tried(verb, thing.noun), until));
+      const alone = data.verbs.filter((verb) => !places(verb) && !['look', 'inventory'].includes(verb) && works(verb, thing, until));
       fillMenu(thing.name, suggested, alone.map((verb) => verbButton(verb)), []);
     } else {
       fillMenu(thing.name, suggested, [...(obeys(thing) ? orders(thing) : []), ...[...common.filter(useful), ...ownVerbs()].map(chip)],
