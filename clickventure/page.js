@@ -1767,7 +1767,7 @@ GameEngine.load().then(() => {
     const inside = (x, y) => [Math.max(left + size * .6, Math.min(across - left - size * .6, x)),
       Math.max(highest + size * .5, Math.min(lowest - size * .6, y))];
     const clear = ([x, y]) => corners.every((one) => x + size / 2 < one.x || x - size / 2 > one.x + one.width || y + size / 2 < one.y || y - size / 2 > one.y + one.height);
-    const free = ([x, y]) => clear([x, y]) && taken.every((one) => Math.hypot(one[0] - x, (one[1] - y) * 1.3) > size * 1.05);
+    const free = ([x, y]) => clear([x, y]) && taken.every((one) => Math.hypot(one[0] - x, (one[1] - y) * 1.3) > size * 1.12);
     // How much of a thing an arrow would cover: the largest share, from 0 to 1, and 1 more for its light (showSpots).
     const solid = scene ? [...scene.targets].filter(([, target]) => !target.direction).map(([index]) => index) : [];
     const lights = solid.map((index) => centreOf(index, seen)).filter((one) => one >= 0)
@@ -1796,8 +1796,8 @@ GameEngine.load().then(() => {
         ? inside(((middle % scene.width) / scene.width) * across,
           (middle / scene.width / scene.height) * down + (exit.map ? 0 : size * .4))
         : inside(left + spotX * (across - 2 * left), highest + spotY * (lowest - highest));
-      const around = [[0, 0], [0, 1], [1.1, 0], [-1.1, 0], [0, -1], [1.1, 1], [-1.1, 1], [2.2, 0], [-2.2, 0], [0, 2], [0, -2],
-        [3.3, 0], [-3.3, 0]].map(([x, y]) => inside(start[0] + x * size, start[1] + y * size)).filter(free);
+      const around = [[0, 0], [0, 1], [1.15, 0], [-1.15, 0], [0, -1], [1.15, 1], [-1.15, 1], [2.3, 0], [-2.3, 0], [0, 2], [0, -2],
+        [3.45, 0], [-3.45, 0]].map(([x, y]) => inside(start[0] + x * size, start[1] + y * size)).filter(free);
       const spot = around.find((one) => covers(one) < .25) ||
         around.map((one) => [covers(one), one]).sort((a, b) => a[0] - b[0]).map((one) => one[1])[0] || start;
       taken.push(spot);
