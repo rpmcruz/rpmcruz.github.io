@@ -41,6 +41,7 @@ GameEngine.load().then(() => {
     sounds: saved.sounds !== false, // and music
     music: saved.music !== false, // a television has a key for it
     progress: (saved.history || []).length ? Number(saved.progress) || 0 : 0,
+    by: saved.by, // what the progress was counted by
   };
   function save() {
     let kept = true;
@@ -291,6 +292,7 @@ GameEngine.load().then(() => {
     called.clear();
     offered.clear();
     later = [];
+    counted = 0;
     replay();
     feared = 0;
     show(true);
@@ -1683,8 +1685,10 @@ GameEngine.load().then(() => {
       Math.max(highest + size * .5, Math.min(lowest - size * .6, y))];
     const clear = ([x, y]) => corners.every((one) => x + size / 2 < one.x || x - size / 2 > one.x + one.width || y + size / 2 < one.y || y - size / 2 > one.y + one.height);
     const free = ([x, y]) => clear([x, y]) && taken.every((one) => Math.hypot(one[0] - x, (one[1] - y) * 1.3) > size * 1.05);
-    // How much of a thing an arrow would cover: the largest share, from 0 to 1.
+    // How much of a thing an arrow would cover: the largest share, from 0 to 1, and 1 more for its light (showSpots).
     const solid = scene ? [...scene.targets].filter(([, target]) => !target.direction).map(([index]) => index) : [];
+    const lights = solid.map((index) => centreOf(index, seen)).filter((one) => one >= 0)
+      .map((one) => [((one % scene.width) / scene.width) * across, (one / scene.width / scene.height) * down]);
     const covers = ([x, y]) => {
       if (!solid.length) return 0; // also if there is no picture, or it is dark
       const { map, width, height } = scene, under = new Uint32Array(256);
@@ -1693,7 +1697,8 @@ GameEngine.load().then(() => {
       for (let j = at(y - size / 2, down, height); j < low; j++) {
         for (let i = j * width + first; i < j * width + right; i++) under[map[i]]++;
       }
-      return Math.max(...solid.map((index) => (under[index] ? under[index] / extentsOf(map, width).get(index).count : 0)));
+      const light = lights.some((one) => Math.max(Math.abs(one[0] - x), Math.abs(one[1] - y)) < size / 2 + 4) ? 1 : 0;
+      return light + Math.max(...solid.map((index) => (under[index] ? under[index] / extentsOf(map, width).get(index).count : 0)));
     };
     const placed = exitsHere().map((exit) => {
       if (!scene) return { exit, index: 0, middle: -1 };
@@ -2924,6 +2929,10 @@ GameEngine.load().then(() => {
     $('typed').placeholder = over ? 'The game has ended' : asksKey ? 'Press a key, or type one' : 'Type any command';
     $('past').hidden = !state.history.length && !state.ahead.length;
 
+    if (data.score) countPoints(grid, over);
+    showProgress(grid);
+  }
+  function showProgress(grid) {
     $('score').textContent = score(grid);
     $('progress').textContent = progress();
     $('status').textContent = [placeName(), score(grid), progress()].filter(Boolean).join('  ·  ');
@@ -2931,14 +2940,44 @@ GameEngine.load().then(() => {
 
   // "Score: 10  Moves: 3" from the game's own status line, when it has one.
   function score(grid) {
-    const line = grid[0] || '';
-    const found = line.match(/score:?\s*(-?\d+)/i) || line.match(/\s(-?\d+)\/\d+\s*$/);
+    const line = grid[0] || '', named = line.match(/score:?\s*(-?\d+)/i);
+    if (data.score && !named) return `Score: ${counted}`; // "2/40" may be anything
+    const found = named || line.match(/\s(-?\d+)\/\d+\s*$/);
     return found ? `Score: ${found[1]}` : '';
   }
-  // A rough guess: the share of the other rooms that were visited, so it begins with 0. It never goes down.
+  // The number next to the highest possible one in what a game says of its score. The same as read() in score.py.
+  function pointsIn(text) {
+    const { most, before } = data.score, found = [], number = /(^|[^\w.])(-?\d+)(?!\w)/g;
+    for (let match = number.exec(text); match; match = number.exec(text)) found.push({ from: match.index + match[1].length, to: number.lastIndex, is: Number(match[2]) });
+    let best = null, least = Infinity;
+    for (let i = 1; i < found.length; i++) {
+      const [a, b] = [found[i - 1], found[i]];
+      if ((before ? b : a).is === most && b.from - a.to < least) { least = b.from - a.to; best = (before ? a : b).is; }
+    }
+    return best;
+  }
+  // What the player has now: from the game's status line, from its last words, or it is asked when there is time.
+  let counted = 0;
+  function countPoints(grid, over) {
+    const turn = turns[turns.length - 1], line = (grid[0] || '').match(/score:?\s*(-?\d+)/i);
+    if (line) counted = Number(line[1]);
+    if (over) counted = Math.max(counted, pointsIn(plainText(turn.output)) || 0);
+    if (!line && !over) afterwards(() => {
+      const now = pointsIn(ask(data.score.command)), before = state.progress;
+      if (now === null || now === counted) return;
+      counted = now;
+      showProgress(grid);
+      if (state.progress !== before) saveSoon();
+    }, () => turns[turns.length - 1] === turn);
+  }
+  // By the game's own score, if it says how many points there can be. Otherwise a rough guess: the share of the other
+  // rooms that were visited, so it begins with 0. It never goes down.
   function progress() {
-    if (rooms.size < 2) { delete state.progress; return ''; } // nowhere to go
-    state.progress = Math.max(state.progress, Math.round((100 * Math.max(0, visited.size - 1)) / (rooms.size - 1)));
+    const by = data.score ? 'score' : rooms.size > 1 ? 'rooms' : 'nothing'; // with one room there is nowhere to go
+    if (state.by !== by) Object.assign(state, { by, progress: 0 });
+    if (by === 'nothing') { delete state.progress; return ''; }
+    const share = data.score ? counted / data.score.most : (visited.size - 1) / (rooms.size - 1);
+    state.progress = Math.max(state.progress, Math.min(100, Math.round(100 * share)));
     return `Progress: ${state.progress}%`;
   }
 

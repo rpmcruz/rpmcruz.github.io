@@ -8,7 +8,7 @@
   function progress(game) {
     try {
       const { history, progress: share } = JSON.parse(localStorage.getItem(`story2html:${game.id}`));
-      return history.length ? `${history.length} ${history.length === 1 ? 'move' : 'moves'}${share === undefined ? '' : `, about ${share}% of the places seen`}` : '';
+      return history.length ? `${history.length} ${history.length === 1 ? 'move' : 'moves'}${share === undefined ? '' : `, about ${share}% done`}` : '';
     } catch { return ''; }
   }
   function element(kind, name, ...inside) {
