@@ -2082,8 +2082,8 @@ GameEngine.load().then(() => {
   // met. Then a word that does not exist gets the same answer as LOOK, which at other times it never does.
   function riddle() {
     if (unanswered || engine.waiting !== 'line' || atTheEnd() || question() || yesOrNo() || choices().length) return false;
+    if (!/[?:]["'”’)]*$/.test(lastText())) return false; // a dream that goes on whatever one does asks nothing
     if (foreseen()) return true;
-    if (!/[?:]["'”’)]*$/.test(lastText())) return false;
     const reply = firstLine(steadily(NONSENSE));
     return Boolean(reply) && !refusals.refused(NONSENSE, reply) && firstLine(steadily('look')) === reply;
   }
