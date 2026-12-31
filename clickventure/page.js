@@ -259,6 +259,7 @@ GameEngine.load().then(() => {
 
   // "Press any key": Enter, unless the game asks for the space bar or Enter did nothing.
   function anyKey() {
+    if (choices().length) return; // it matters which
     const last = turns[turns.length - 1], text = `${plainText(last.output)}\n${last.grid}`;
     const space = /\b(press|hit|push|tap|strike|use)\b[^.\n]{0,40}\bspace|[([<]space( ?bar)?[)\]>]/i.test(text) && !/\b(enter|return)\b/i.test(text);
     const silent = state.history.at(-1) === '' && !plainText(last.output).trim();
@@ -443,7 +444,7 @@ GameEngine.load().then(() => {
     search = mine;
     delete document.body.dataset.ways;
     const known = new Set([...(room ? room.exits : []), ...exitsHere([])].map((exit) => exit.direction));
-    const left = !room || isDark(room) || engine.waiting !== 'line' || question() || atTheEnd() || choices().length ? [] : WAYS.filter((way) => !known.has(way));
+    const left = !room || isDark(room) || engine.waiting !== 'line' || question() || yesOrNo() || atTheEnd() || choices().length ? [] : WAYS.filter((way) => !known.has(way));
     if (carriedOff) left.length = 0; // "You flee in terror" is not a way
     const exits = left.length ? room.exits.filter((exit) => !exit.hidden).map((exit) => exit.direction) : [];
     const alike = (reply, direction) => refusals.shape(reply.trim(), direction);
@@ -470,12 +471,23 @@ GameEngine.load().then(() => {
         let to = 0, ends = false;
         const reply = attempt(direction, () => { to = engine.location(); ends = !engine.waiting; return ''; });
         ends = ends || asksToRestart(reply);
-        if (to === here && !ends && COMPASS.has(direction)) walls.add(alike(reply, direction));
+        // These four are in every other sentence, whether or not one can go there.
+        const small = /^(in|out|up|down)$/.test(direction);
+        // "Are you really sure you want to give up studying?" With a yes one goes, so it is a way.
+        const asks = to === here && !ends && !small && Boolean(asksYesOrNo(reply.replace(/[\s>]+$/, '')));
+        if (asks) {
+          const before = engine.save();
+          engine.send(direction);
+          let answer = engine.waiting === 'line' ? plainText(engine.send('yes')) : '';
+          for (let keys = 0; keys < 9 && engine.waiting === 'char'; keys++) answer = plainText(engine.send(' '));
+          to = engine.location();
+          ends = !engine.waiting || asksToRestart(answer);
+          engine.restore(before);
+        }
+        if (to === here && !ends && !asks && COMPASS.has(direction)) walls.add(alike(reply, direction));
         // A deadly way is offered only if the room's text names it, and without its goal: that is
         // just where the player would wake up again.
         const deadly = /\byou((’|')re| are| have| were)? (now )?(died?|dead|killed)\b/i.test(reply);
-        // These four are in every other sentence, whether or not one can go there.
-        const small = /^(in|out|up|down)$/.test(direction);
         // "Back" and "ahead" are often another word for a way that is there already.
         const again = SIDE[direction] && exitsHere(mine.found).some((exit) => exit.to === to);
         if (again || (ends && hopeless())) continue;
@@ -485,6 +497,7 @@ GameEngine.load().then(() => {
       }
       if (left.length || (walls.size > 1 && exits.length)) { whenIdle(go, () => search === mine); return; }
       document.body.dataset.ways = 'found';
+      tryVerbs();
       const other = !shutIn.has(here) || JSON.stringify(mine.found) !== JSON.stringify(opened);
       const before = shutIn.get(here) || new Set(), turned = [...before].join() !== [...mine.shut].join();
       opened = mine.found;
@@ -1871,11 +1884,27 @@ GameEngine.load().then(() => {
   const textOf = (turn) => plainText(turn.output).replace(/[\s>]+$/, '');
   const lastText = () => textOf(turns[turns.length - 1]);
 
+  // A question that the build has met, with its answers, or a riddle: see questions.py. squash() is the same there.
+  const squash = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  let foresaw = [null, null];
+  function foreseen() {
+    const last = turns[turns.length - 1];
+    if (foresaw[0] !== last) {
+      const text = data.questions && data.questions.length ? squash(textOf(last)) : '';
+      foresaw = [last, (text && data.questions.find((one) => text.endsWith(one.text))) || null];
+    }
+    return foresaw[1];
+  }
+  const yesNo = (told) => told.answers.length === 2 && told.answers.every(({ say }) => /^(yes|no)$/i.test(say));
+
   // "What do you want to attack the troll with?" can be answered by clicking a thing.
   function question() {
     if (unanswered || engine.waiting !== 'line') return '';
+    return asksWhich(lastText());
+  }
+  function asksWhich(reply) {
     // The game itself asks at the end; "What do you mean?" in quotes is what somebody says.
-    const text = lastText().replace(/["“][^"”]*(["”]|$)/g, ' "" ').replace(/\s+/g, ' ').trim();
+    const text = reply.replace(/[\s>]+$/, '').replace(/["“][^"”]*(["”]|$)/g, ' "" ').replace(/\s+/g, ' ').trim();
     const asked = text.match(/\b(what|which|whom?|where)\b[^.?!]*\bdo you (want|mean|wish)\b[^.?!]*\?\)?$/i);
     return asked && !/ to do\b/i.test(asked[0]) ? asked[0] : '';
   }
@@ -1885,14 +1914,19 @@ GameEngine.load().then(() => {
   }
   // "Would you like to RESTART, RESTORE a saved game or QUIT?"
   function asksToRestart(reply) {
-    const text = reply.replace(/\s+/g, ' ').slice(-300).replace(/\((\w)\)/g, '$1');
+    const text = reply.replace(/\s+/g, ' ').trim().slice(-300).replace(/\((\w)\)/g, '$1');
     return (/\brestart\b/i.test(text) && /\b(restore|undo)\b/i.test(text) && /[?:>.]\)?$/.test(text) &&
       /\b(quit|end|undo|exit)\b/i.test(text));
   }
   // "Would you like to stop here?" and "Please answer yes or no." get the buttons Yes and No.
   function yesOrNo() {
     if (unanswered || engine.waiting !== 'line' || question() || atTheEnd()) return '';
-    const text = lastText().replace(/\s+/g, ' ');
+    const told = foreseen();
+    if (told) return told.kind === 'simple' && yesNo(told) ? lastText().split(/[.!\n]\s/).pop().trim() : '';
+    return asksYesOrNo(lastText());
+  }
+  function asksYesOrNo(reply) {
+    const text = reply.replace(/\s+/g, ' ');
     const told = text.match(/[^.!?]*\b(answer|say|type|enter)\b[^.!?]*\byes\b[^.!?]*\bno\b[^.!?]*[.!?]?["'”’)]*$/i);
     if (told) return told[0].trim();
     const last = text.match(/[^.!?]*\?["'”’)]*(\s*\([^)]*\))?\s*:?$/);
@@ -1906,6 +1940,8 @@ GameEngine.load().then(() => {
   // "[1] Ask about the job  [2] ..." gets a button for every line.
   function choices() {
     if (!engine.waiting) return [];
+    const told = foreseen();
+    if (told && told.kind === 'simple' && !yesNo(told) && !unanswered) return told.answers.map(({ say, label }) => ({ key: say, text: capital(label) }));
     // "Select an option": the game still means the list before that.
     let at = turns.length - 1;
     while (at > 0 && textOf(turns[at]).length < 120 && /\b(select|choose|option|number)\b/i.test(textOf(turns[at])) &&
@@ -1953,10 +1989,75 @@ GameEngine.load().then(() => {
     if (gap < 0) { act(command); return; }
     sentence = null;
     showStrip();
+    openWords(command, capital(filled(verb, chosen.map((one) => one.name.toLowerCase()))), x, y);
+  }
+  function typeIn(command) {
+    const gap = command.indexOf('…');
+    closeMenu();
     type();
     $('typed').value = command.replace('…', '') + (gap === command.length - 1 ? '' : ' ');
     $('typed').focus();
     $('typed').setSelectionRange(gap, gap);
+  }
+
+  // ---- words to choose from, where a game wants one: nobody has to type
+
+  const NONSENSE = 'xyzzyqq';
+  // What the player has read about, the last first: things, people, names, and what the build has found that somebody
+  // has an answer to. Nothing else, that would tell too much.
+  function wordsRead() {
+    const text = turns.map((turn) => plainText(turn.output)).join('\n').replace(/\s+/g, ' '), low = text.toLowerCase(), found = new Map();
+    const add = (word, at) => { if (at >= 0 && !(found.get(word) > at)) found.set(word, at); };
+    for (const thing of everyThing) {
+      const name = (thing.noun || '').toLowerCase();
+      if (name && !/ (in|on|of|that) /.test(name)) add(name, low.lastIndexOf(name));
+    }
+    for (const topic of data.topics || []) add(topic, ` ${low}`.lastIndexOf(` ${topic}`));
+    for (const one of text.matchAll(/[a-z,;] ([A-Z][a-z]{2,})\b/g)) if (!low.includes(` ${one[1]} `)) add(one[1].toLowerCase(), one.index);
+    return [...found].sort((a, b) => b[1] - a[1]).map(([word]) => word).slice(0, 60);
+  }
+  // Does it take a number? Then it is likely a puzzle, and the player types it.
+  function takesNumbers(command) {
+    const kind = (word) => { const whole = command.replace('…', word), reply = ask(whole); return refusals.refused(whole, reply) ? '' : refusals.shape(firstLine(reply), whole); };
+    return Boolean(kind('3')) && kind('3') !== kind(NONSENSE) && kind('3') !== kind('time');
+  }
+  // First the words that get an answer of their own, then all others: "ask guard about …".
+  let wording = null;
+  function openWords(command, title, x = innerWidth / 2 - 160, y = innerHeight / 3) {
+    if (takesNumbers(command)) { typeIn(command); return; }
+    const words = wordsRead(), mine = wording = {}, plain = new Map(), often = new Map(), until = performance.now() + (tv ? 1200 : 3000);
+    const whole = (word) => command.replace('…', word), left = [NONSENSE, 'time', ...words];
+    const count = (kind) => often.set(kind, (often.get(kind) || 0) + 1);
+    const show = () => {
+      // The usual answer is the same for many words, or the same but for the word.
+      const own = (word) => plain.get(word) && often.get(plain.get(word)) < 3 && often.get(`* ${refusals.shape(plain.get(word), word)}`) < 3;
+      const option = (word) => button(capital(word), () => act(whole(word)));
+      const good = words.filter(own), rest = words.filter((word) => !own(word)), first = good.length ? good : rest.splice(0, 12);
+      if (!words.length) { typeIn(command); return; }
+      fillMenu(title.replace(/ ?…$/, '…'), [], first.map(option), rest.map(option));
+      place($('menu'), x, y);
+    };
+    const go = () => {
+      for (const slice = performance.now() + 30; left.length && performance.now() < Math.min(slice, until);) {
+        const word = left.shift(), reply = ask(whole(word)), line = !reply || refusals.refused(whole(word), reply) ? '' : firstLine(reply);
+        plain.set(word, line);
+        count(line);
+        count(`* ${refusals.shape(line, word)}`);
+      }
+      if (left.length && performance.now() < until) setTimeout(() => { if (wording === mine) go(); }, 0);
+      else show();
+    };
+    go();
+  }
+
+  // The game itself wants something that the player has to find out: a riddle, or a question that the build has not
+  // met. Then a word that does not exist gets the same answer as LOOK, which at other times it never does.
+  function riddle() {
+    if (unanswered || engine.waiting !== 'line' || atTheEnd() || question() || yesOrNo() || choices().length) return false;
+    if (foreseen()) return true;
+    if (!/[?:]["'”’)]*$/.test(lastText())) return false;
+    const reply = firstLine(steadily(NONSENSE));
+    return Boolean(reply) && !refusals.refused(NONSENSE, reply) && firstLine(steadily('look')) === reply;
   }
 
   function choose(verb, chosen = []) {
@@ -1995,9 +2096,10 @@ GameEngine.load().then(() => {
   function showStrip() {
     const options = choices(), idle = engine.waiting !== 'line' && !options.length;
     const asked = question(), closed = sentence ? '' : yesOrNo();
-    $('choices').replaceChildren(...options.map(({ key, text }) => withKey(button(text, () => act(key)), key)),
+    $('choices').replaceChildren(...options.map(({ key, text }) => (key.trim() ? withKey(button(text, () => act(key)), key.toLowerCase()) : button(text, () => act(key)))),
       ...(closed && !options.length ? ['yes', 'no'].map((word) =>
-        withKey(button(capital(word), () => act(word)), word[0])) : []));
+        withKey(button(capital(word), () => act(word)), word[0])) : []),
+      ...(!sentence && !idle && riddle() ? [button('Answer…', () => typeIn('…'))] : []));
     $('choices').hidden = !$('choices').children.length;
     $('sentenceText').textContent = idle ? '' : sentence
       ? sentenceSoFar()
@@ -2107,12 +2209,42 @@ GameEngine.load().then(() => {
   tip($('look'), () => 'Look around');
   tip($('past'), () => 'Go back to a place you were in');
 
+  // ---- what the game understands: the menus show nothing else
+
+  const understood = new Map(); // command: whether the game knows what is meant, in this room
+  let understoodIn = 0;
+  const tried = (verb, noun) => filled(verb.replace('…', noun), [noun]); // "ask guard about guard": a word that it knows
+  function recognised(command, until = Infinity) { // what there was no time to try counts as understood
+    if (understoodIn !== here) { understood.clear(); understoodIn = here; }
+    if (!understood.has(command)) {
+      if (performance.now() > until) return true;
+      const reply = ask(command);
+      // "What do you want to unlock the door with?" is no refusal.
+      understood.set(command, !reply || Boolean(asksWhich(reply)) || !refusals.refused(command, reply));
+    }
+    return understood.get(command);
+  }
+  // A television tries the verbs while nobody does anything, so that no menu has to wait.
+  function tryVerbs() {
+    if (!tv || engine.waiting !== 'line' || atTheEnd()) return;
+    const left = [], place = here, turn = turns.length;
+    for (const { noun } of [...things, ...bag]) for (const verb of data.verbs) if (noun && places(verb) === 1) left.push(tried(verb, noun));
+    const wanted = () => here === place && turns.length === turn && engine.waiting === 'line';
+    const go = () => {
+      const until = performance.now() + 30;
+      while (left.length && performance.now() < until) recognised(left.shift());
+      if (left.length) whenIdle(go, wanted);
+    };
+    whenIdle(go, wanted);
+  }
+
   // ---- the menu of a thing: suggested commands, then the verbs
 
   function openMenu(thing, x, y) {
     // "Take" is not repeated when "take lamp" is suggested.
     const inHand = Boolean(thing.object) && engine.parent(thing.object) === data.player;
-    const useful = (verb) => places(verb) === 1 && !(inHand && verb === 'take {}') &&
+    const until = performance.now() + (tv ? 150 : 1000);
+    const useful = (verb) => places(verb) === 1 && recognised(tried(verb, thing.noun), until) && !(inHand && verb === 'take {}') &&
       !(verb === 'drop {}' && thing.object && !engine.isCarried(thing.object)) &&
       !thing.actions.some((action) => action.startsWith(filled(verb, []) + ' '));
     const chip = (verb) => verbButton(verb, [thing]);
@@ -2137,7 +2269,7 @@ GameEngine.load().then(() => {
       return !tool ? [element] : /^(attack|shoot|cut) /.test(action) ? [tool, element] : [element, tool];
     }));
     if (thing.room) { // the place: verbs that need no thing; its exits are the arrows
-      const alone = data.verbs.filter((verb) => !places(verb) && !['look', 'inventory'].includes(verb));
+      const alone = data.verbs.filter((verb) => !places(verb) && !['look', 'inventory'].includes(verb) && recognised(tried(verb, thing.noun), until));
       fillMenu(thing.name, suggested, alone.map((verb) => verbButton(verb)), []);
     } else {
       fillMenu(thing.name, suggested, [...(obeys(thing) ? orders(thing) : []), ...[...common.filter(useful), ...ownVerbs()].map(chip)],
@@ -2524,7 +2656,7 @@ GameEngine.load().then(() => {
   // Glk styles, see style_mappings in ifvms.js: bold, italic and fixed width.
   const STYLES = { 1: 'italic', 2: 'mono', 4: 'bold', 5: 'bold italic', 6: 'bold italic mono',
     9: 'bold mono', 10: 'italic mono' };
-  const cleaned = (text) => text.replace(/\n>\s*$/, '\n').replace(/\n{3,}/g, '\n\n');
+  const cleaned = (text) => text.replace(/\n>+\s*$/, '\n').replace(/\n{3,}/g, '\n\n');
 
   function turnElement(turn, current) {
     const element = document.createElement('div'), own = ownWords(turn.command);
@@ -2609,7 +2741,7 @@ GameEngine.load().then(() => {
     const empty = (line) => !line || /^>?$/.test(whole(line));
     while (left.length && empty(left[left.length - 1])) left.pop();
     const end = left.length && left[left.length - 1]; // "... (Y is affirmative): >"
-    if (end) end[end.length - 1] = { ...end[end.length - 1], text: end[end.length - 1].text.replace(/\s*>\s*$/, '') };
+    if (end) end[end.length - 1] = { ...end[end.length - 1], text: end[end.length - 1].text.replace(/\s*>+\s*$/, '') };
     return left.filter((line, i) => !empty(line) || (i && !empty(left[i - 1])));
   }
 
@@ -2962,7 +3094,7 @@ GameEngine.load().then(() => {
     $('grid').textContent = card ? grid.map((line) => line.slice(indent).trimEnd()).join('\n') : '';
 
     const asksKey = engine.waiting === 'char', over = atTheEnd();
-    for (const element of document.querySelectorAll('.continue')) element.hidden = !asksKey;
+    for (const element of document.querySelectorAll('.continue')) element.hidden = !asksKey || choices().length > 0;
     for (const element of document.querySelectorAll('.ended')) element.hidden = !over;
     $('typed').disabled = !engine.waiting; // some games still take a word: "amusing"
     $('typed').placeholder = over ? 'The game has ended' : asksKey ? 'Press a key, or type one' : 'Type any command';
