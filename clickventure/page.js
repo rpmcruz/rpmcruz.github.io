@@ -63,12 +63,13 @@ GameEngine.load().then(() => {
   const tv = document.documentElement.classList.contains('tv');
   const afterPaint = (run) => requestAnimationFrame(() => setTimeout(run, 0));
   let touched = 0; // when the player last did something
+  let moving = 0; // until when somebody in the picture moves, which would stop meanwhile
   if (tv) for (const kind of ['focusin', 'click']) addEventListener(kind, () => { touched = performance.now(); }, true);
   // What can wait until the player sees what has happened. In a game that takes a television long, also until
   // no key was pressed for a moment. wanted(): whether it still matters.
   let pace = 0; // milliseconds that the game took for the last command that was only tried
   function whenIdle(run, wanted) {
-    const left = () => (tv && pace > 40 ? touched + 400 - performance.now() : 0);
+    const left = () => (tv && pace > 40 ? Math.max(touched + 400, moving) - performance.now() : 0);
     setTimeout(() => {
       if (!wanted()) return;
       if (left() > 0) whenIdle(run, wanted); else run();
@@ -446,6 +447,15 @@ GameEngine.load().then(() => {
     if (carriedOff) left.length = 0; // "You flee in terror" is not a way
     const exits = left.length ? room.exits.filter((exit) => !exit.hidden).map((exit) => exit.direction) : [];
     const alike = (reply, direction) => refusals.shape(reply.trim(), direction);
+    // "Sue fires": where the game is over whatever one does, no direction is a way out.
+    let lost = null;
+    const hopeless = () => {
+      if (lost === null) {
+        const reply = attempt('wait', () => { lost = !engine.waiting; return ''; });
+        lost = lost || asksToRestart(reply);
+      }
+      return lost;
+    };
     const go = (first) => { // a few at a time: some games are slow
       if (search !== mine) return;
       for (const until = performance.now() + 30; (left.length || (walls.size > 1 && exits.length)) && performance.now() < until;) {
@@ -468,14 +478,14 @@ GameEngine.load().then(() => {
         const small = /^(in|out|up|down)$/.test(direction);
         // "Back" and "ahead" are often another word for a way that is there already.
         const again = SIDE[direction] && exitsHere(mine.found).some((exit) => exit.to === to);
-        if (again) continue;
+        if (again || (ends && hopeless())) continue;
         if (deadly ? !small && new RegExp(`\\b${direction}\\b`, 'i').test(seen.get(here) || '') : ends || (to !== here && rooms.has(to))) {
           mine.found.push({ direction, to: deadly || ends ? 0 : to, map: 0 }); // the last step of a game leads to no room
         }
       }
       if (left.length || (walls.size > 1 && exits.length)) { whenIdle(go, () => search === mine); return; }
       document.body.dataset.ways = 'found';
-      const other = JSON.stringify(mine.found) !== JSON.stringify(opened);
+      const other = !shutIn.has(here) || JSON.stringify(mine.found) !== JSON.stringify(opened);
       const before = shutIn.get(here) || new Set(), turned = [...before].join() !== [...mine.shut].join();
       opened = mine.found;
       shutIn.set(here, mine.shut);
@@ -594,6 +604,7 @@ GameEngine.load().then(() => {
       scene = { map, width: room.mapWidth, height: room.mapHeight, targets };
     }
     showLying(scene ? views.get(here).placed : []);
+    if (scene) (room.poses || []).forEach(pictureOf);
     hover(0);
     drawGlow();
     showNames();
@@ -1267,18 +1278,27 @@ GameEngine.load().then(() => {
 
   const trembling = (far) => [0, -1, 1, -1, 1, -1, 1, -.8, .8, -.5, .5, 0].map((x) => ({ transform: `translateX(${x * far}%) rotate(${x * far * .35}deg)` }));
   const MOVES = {
-    strike: [{ transform: 'none' }, { transform: 'translateY(-2%) scale(.97)', offset: .25 }, { transform: 'translateY(6%) scale(1.2)', offset: .5 }, { transform: 'none' }],
+    // The blow comes with its sound, 0.42 s after the beginning; the rest is to see who it was.
+    strike: [{ transform: 'none' }, { transform: 'translateY(-2%) scale(.97)', offset: .13 }, { transform: 'translateY(6%) scale(1.2)', offset: .26 }, { transform: 'none', offset: .52 }, { transform: 'none' }],
     shake: trembling(4.5),
     hop: [{ transform: 'none' }, { transform: 'scale(1.03, .95)', offset: .12 }, { transform: 'translateY(-7%) scale(.99, 1.02)', offset: .3 }, { transform: 'none', offset: .5 },
       { transform: 'translateY(-5%)', offset: .7 }, { transform: 'none' }],
     nod: [{ transform: 'none' }, { transform: 'rotate(2deg) scale(1.01, .975)', offset: .25 }, { transform: 'none', offset: .5 }, { transform: 'rotate(2deg) scale(1.01, .975)', offset: .75 }, { transform: 'none' }],
     fall: [{ transform: 'none' }, { transform: 'rotate(-7deg)', offset: .35 }, { transform: 'rotate(5deg)', offset: .65 }, { transform: 'none' }],
   };
-  Object.assign(MOVES, { shout: trembling(2.8), clap: [{ transform: 'none' }, { transform: 'none' }], talk: [0, -1, 0, -.8, 0].map((y) => ({ transform: `translateY(${y}%)` })),
-    wave: [0, 1.6, -1.6, 1.6, -1.6, 0].map((turn) => ({ transform: `rotate(${turn}deg)` })), other: [{ transform: 'none' }, { transform: 'none' }] });
-  const LASTS = { strike: 720, shake: 800, shout: 900, clap: 1200, wave: 1000, hop: 760, nod: 1000, fall: 900, quake: 1100, talk: 700, other: 1100 };
-  // When the other pose is to be seen, as shares of that time.
-  const POSED = { strike: [[.18, .82]], clap: [[.06, .24], [.38, .56], [.7, .88]], nod: [[.08, .4], [.58, .9]] }, ONCE = [[.08, .92]];
+  Object.assign(MOVES, { shout: trembling(2.8), clap: [{ transform: 'none' }, { transform: 'none' }], talk: [0, -1.4, 0, -1.1, 0, -1.4, 0, -.8, 0].map((y) => ({ transform: `translateY(${y}%)` })),
+    wave: [0, 1.6, -1.6, 1.6, -1.6, 1.6, -1.6, 0].map((turn) => ({ transform: `rotate(${turn}deg)` })), other: [{ transform: 'none' }, { transform: 'none' }] });
+  const LASTS = { strike: 1400, shake: 800, shout: 1800, clap: 1200, wave: 2800, hop: 760, nod: 1900, fall: 900, quake: 1100, talk: 1800, other: 2800 };
+  // When the other pose is to be seen, as shares of that time. A blow comes only once, what else people do is seen twice.
+  const POSED = { strike: [[.09, .92]], clap: [[.06, .24], [.38, .56], [.7, .88]], hop: [[.08, .92]], fall: [[.08, .92]], shake: [[.08, .92]] }, TWICE = [[.03, .46], [.56, .97]];
+  // Runs something when a picture that is in the page already, but cannot be seen, is loaded and painted: a television
+  // needs so long for it that a gesture would be over.
+  function whenPainted(picture, run) {
+    picture.style.opacity = .01; // with 0 it would not be painted
+    const soon = () => afterPaint(() => requestAnimationFrame(() => requestAnimationFrame(run)));
+    if (picture.tagName !== 'IMG' || picture.complete) soon();
+    else picture.onload = picture.onerror = soon;
+  }
   // Plays them one after the other. Returns the milliseconds until the last one is over.
   function perform(list, wait) {
     if (still.matches) return wait;
@@ -1290,35 +1310,41 @@ GameEngine.load().then(() => {
       if (object && !(scene && [...scene.targets.values()].some((target) => target.object === object))) continue;
       setTimeout(() => {
         if (turns.length !== turn || walking) return;
-        play(heardAs, 0, voice);
-        if (state.text) return;
+        if (state.text) { play(heardAs, 0, voice); return; }
         if (kind === 'quake') {
+          play(heardAs, 0, voice);
           $('view').animate([0, -24, 22, -20, 20, -18, 16, -12, 9, -5, 3, 0].map((x, i) => shifted(x, (i % 2 ? .45 : -.4) * Math.abs(x))), { duration: LASTS.quake });
           return;
         }
         const own = [...$('lying').children].find((one) => Number(one.dataset.object) === object), duration = LASTS[kind];
         const posed = own ? poseOf(own, object, pose) : poseHere(object, pose);
-        if (kind === 'strike') { // it is felt
-          $('view').animate([0, 0, -13, 10, -5, 0].map((x, i) => ({ ...shifted(x, i % 2 ? 5 : 0), offset: [0, .62, .7, .8, .9, 1][i] })), { duration });
-        }
-        if (posed) {
-          const blink = (on) => [[0, 0], ...(POSED[kind] || ONCE).flatMap(([from, to]) => [[from, 0], [from + .02, 1], [to - .02, 1], [to, 0]]), [1, 0]]
-            .map(([offset, seen]) => ({ offset, opacity: seen === on ? 1 : 0 }));
-          posed.animate(blink(1), { duration, fill: 'both' });
-          if (own) {
-            posed.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
-            own.animate(blink(0), { duration });
+        const begin = () => {
+          if (turns.length !== turn) { if (posed) posed.remove(); return; }
+          play(heardAs, 0, voice);
+          if (kind === 'strike') { // it is felt
+            $('view').animate([0, 0, -13, 10, -5, 0, 0].map((x, i) => ({ ...shifted(x, i % 2 && x ? 5 : 0), offset: [0, .32, .36, .41, .46, .52, 1][i] })), { duration });
           }
-          setTimeout(() => posed.remove(), duration);
-          if (!own) return; // painted in its place: the rest of the picture stays still
-        }
-        const figure = own || standIn(object);
-        if (!figure) return;
-        const done = figure.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
-        if (!own) done.onfinish = done.oncancel = () => figure.leave();
+          if (posed) {
+            const blink = (on) => [[0, 0], ...(POSED[kind] || TWICE).flatMap(([from, to]) => [[from, 0], [from + .02, 1], [to - .02, 1], [to, 0]]), [1, 0]]
+              .map(([offset, seen]) => ({ offset, opacity: seen === on ? 1 : 0 }));
+            const shown = posed.animate(blink(1), { duration, fill: 'both' });
+            shown.onfinish = shown.oncancel = () => posed.remove(); // not by the clock: the animation may begin late
+            if (own) {
+              posed.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
+              own.animate(blink(0), { duration });
+            }
+            if (!own) return; // painted in its place: the rest of the picture stays still
+          }
+          const figure = own || standIn(object);
+          if (!figure) return;
+          const done = figure.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
+          if (!own) done.onfinish = done.oncancel = () => figure.leave();
+        };
+        if (posed) whenPainted(posed, begin); else begin();
       }, start);
-      time += LASTS[kind] + 60;
+      time += LASTS[kind] + (tv ? 260 : 60);
     }
+    if (time > wait) moving = performance.now() + time;
     return time;
   }
   // The other pose of somebody with a picture of their own, at the same place, or null.
@@ -1334,13 +1360,17 @@ GameEngine.load().then(() => {
     $('lying').before(canvas);
     return canvas;
   }
+  // Loaded when the player comes in, not when it is to be seen: that may take as long as the gesture.
+  function pictureOf(pose) {
+    if (!pose.picture) pose.picture = Object.assign(new Image(), { src: pose.image, alt: '', className: 'acting' });
+    return pose.picture;
+  }
   // The other pose of somebody who is painted in the picture, or null. Not if that part of the
   // picture looks different now.
   function poseHere(object, name) {
     const room = rooms.get(here), pose = (room.poses || []).find((one) => one.pose === name && one.objects.includes(object));
     if (!pose || changesOf(room).some(({ box }) => box[0] < pose.box[2] && box[2] > pose.box[0] && box[1] < pose.box[3] && box[3] > pose.box[1])) return null;
-    const image = new Image();
-    Object.assign(image, { src: pose.image, alt: '', className: 'acting' });
+    const image = pictureOf(pose);
     put(image, pose.box);
     $('lying').before(image);
     return image;
@@ -1501,6 +1531,12 @@ GameEngine.load().then(() => {
     const { width, height } = $('menu').getBoundingClientRect();
     const fits = bottom + height + 10 < innerHeight;
     place($('menu'), fits ? left : right + width + 14 < innerWidth ? right + 8 : left - width - 8, bottom + 4);
+  }
+
+  // The menu of a thing in the bag: beside the bag, also when it grows; above the thing where there is no room for that.
+  function placeBeside({ right, bottom }, x, y) {
+    const { width, height } = $('menu').getBoundingClientRect();
+    if (right + width + 14 < innerWidth) place($('menu'), right + 8, bottom - height); else place($('menu'), x, y - height);
   }
 
   // A region with a soft edge; the glow is strongest where that is 1/2. `middle` is the
@@ -1700,7 +1736,8 @@ GameEngine.load().then(() => {
       const light = lights.some((one) => Math.max(Math.abs(one[0] - x), Math.abs(one[1] - y)) < size / 2 + 4) ? 1 : 0;
       return light + Math.max(...solid.map((index) => (under[index] ? under[index] / extentsOf(map, width).get(index).count : 0)));
     };
-    const placed = exitsHere().map((exit) => {
+    // Many games begin with something to do before one can go: no arrow that then disappears again.
+    const placed = (state.history.length || shutIn.has(here) ? exitsHere() : []).map((exit) => {
       if (!scene) return { exit, index: 0, middle: -1 };
       const through = exit.via && things.find((thing) => thing.map && exit.via === (thing.short || thing.noun));
       const index = exit.map || (through ? through.map : 0), middle = index ? middleOf(index, seen) : -1;
@@ -1899,7 +1936,7 @@ GameEngine.load().then(() => {
       act(answer(thing));
     } else {
       openMenu(thing, x, y);
-      if (up) place($('menu'), x, y - $('menu').offsetHeight);
+      if (up) placeBeside($('pouch').getBoundingClientRect(), x, y);
     }
   }
 
