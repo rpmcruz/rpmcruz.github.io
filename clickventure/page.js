@@ -643,14 +643,16 @@ GameEngine.load().then(() => {
     }));
   }
 
-  // Those who are here now, as far as the game lets the player see them. The text may not name
-  // them: "Someone carrying a large bag is leaning against the wall."
+  // What is here now and can be seen, although the text may call it something else: "Someone carrying a large bag is
+  // leaning against the wall." room.seen are the things that the text of a room shows (src/sight.py), when one comes there
+  // first. Somebody who comes later must be named: games also have beings that one can only smell or talk about.
   let noticed = new Set();
   function lookForBeings() {
-    noticed = new Set();
+    noticed = new Set((rooms.has(here) ? rooms.get(here).seen || [] : []).filter((object) => engine.isInRoom(object, here) && !engine.isCarried(object)));
+    const text = `${seen.get(here) || ''}\n${description.toLowerCase()}`;
     for (const [object, { being }] of spriteOf) {
-      const thing = being && engine.parent(object) === here && thingOf.get(object);
-      if (thing && !refusals.refused(`examine ${thing.noun}`, steadily(`examine ${thing.noun}`))) noticed.add(object);
+      const thing = being && engine.parent(object) === here && !noticed.has(object) && thingOf.get(object);
+      if (thing && spokenOf(asCalled(thing), text) && !refusals.refused(`examine ${thing.noun}`, steadily(`examine ${thing.noun}`))) noticed.add(object);
     }
   }
 
@@ -922,7 +924,7 @@ GameEngine.load().then(() => {
   }
   // What a command has done, as far as it can be heard.
   const points = (turn) => Number((score(turn.grid).match(/-?\d+/) || [0])[0]);
-  const heard = () => ({ room: here, carried: new Set(everyObject.filter((object) => engine.isCarried(object))), people: new Set([...noticed].map((object) => spriteOf.get(object))),
+  const heard = () => ({ room: here, carried: new Set(everyObject.filter((object) => engine.isCarried(object))), people: new Set([...noticed].map((object) => spriteOf.get(object)).filter((sprite) => sprite && sprite.being)),
     changes: rooms.has(here) ? changesOf(rooms.get(here)).map((change) => rooms.get(here).changes.indexOf(change)).join() : '', points: points(turns[turns.length - 1]) });
   const met = new Set(); // who was seen before; somebody may be two objects, but has one drawing
   function sound(before, wait) {
@@ -1263,12 +1265,15 @@ GameEngine.load().then(() => {
   const QUAKE = /\b(room|ground|earth|floor|cave|cavern|building|house|walls?|ship|whole place|everything|station)\b[^.!?]*\b(shakes?|shaking|trembles?|trembling|shudders?|quakes?|rumbles?|lurch(es)?|vibrates?)\b|\b(earthquake|explosion|explodes)\b/i;
   // [{object, kind, pose, sound, voice, threat}], and object 0 for the whole place, in the order of the text.
   function motions(text) {
-    const beings = [...spriteOf.keys()].filter((object) => spriteOf.get(object).being && engine.isInRoom(object, here) && !engine.isCarried(object));
+    const actsOf = (object) => (spriteOf.get(object) || {}).acts || ((rooms.get(here) || { things: [] }).things.find((thing) => thing.object === object) || {}).acts || [];
+    const present = (object) => engine.isInRoom(object, here) && !engine.isCarried(object);
+    const beings = [...spriteOf.keys()].filter((object) => spriteOf.get(object).being && present(object));
     const names = beings.map((object) => ({ object, word: (thingOf.get(object) || { name: spriteOf.get(object).name || '' }).name.toLowerCase().split(/\s+/).pop() }));
     // An axe that sweeps past is swung by who has it.
     for (const object of everyObject) {
       const by = engine.parent(object);
       if (beings.includes(by)) names.push({ object: by, word: thingOf.get(object).name.toLowerCase().split(/\s+/).pop() });
+      else if (!beings.includes(object) && actsOf(object).length && present(object)) names.push({ object, word: thingOf.get(object).name.toLowerCase().split(/\s+/).pop() });
     }
     const found = [];
     let last = beings.length === 1 ? beings[0] : 0;
@@ -1282,7 +1287,7 @@ GameEngine.load().then(() => {
         if (named) { who = last = named.object; continue; }
         if (/^(he|she|it|they)$/.test(word)) { who = last; continue; }
         if (/^(you|your|i|we|to|not|never|if|when|would|could|can|may|cannot)$/.test(word) || /n't$/.test(word)) { who = 0; continue; }
-        const act = who && i && (spriteOf.get(who).acts || []).find((one) => one.verbs.includes(word));
+        const act = who && i && actsOf(who).find((one) => one.verbs.includes(word));
         if (act) { found.push({ ...act, object: who }); break; }
       }
     }
@@ -1303,6 +1308,9 @@ GameEngine.load().then(() => {
     wave: [0, 1.6, -1.6, 1.6, -1.6, 1.6, -1.6, 0].map((turn) => ({ transform: `rotate(${turn}deg)` })), other: [{ transform: 'none' }, { transform: 'none' }] });
   const LASTS = { strike: 1400, shake: 800, shout: 1800, clap: 1200, wave: 2800, hop: 760, nod: 1900, fall: 900, quake: 1100, talk: 1800, other: 2800 };
   // When the other pose is to be seen, as shares of that time. A blow comes only once, what else people do is seen twice.
+  // A movement that goes back and forth is a film of seven frames: the pose, its other end, the pose ... If there is only one
+  // pose, that and the usual picture. [[from, to, which pose], ...]
+  const film = (count) => [0, 1, 2, 3, 4, 5, 6].map((i) => [.03 + i * .134, .03 + (i + 1) * .134, i % 2]).filter(([, , which]) => which < count);
   const POSED = { strike: [[.09, .92]], clap: [[.06, .24], [.38, .56], [.7, .88]], hop: [[.08, .92]], fall: [[.08, .92]], shake: [[.08, .92]] }, TWICE = [[.03, .46], [.56, .97]];
   // Runs something when a picture that is in the page already, but cannot be seen, is loaded and painted: a television
   // needs so long for it that a gesture would be over.
@@ -1318,7 +1326,7 @@ GameEngine.load().then(() => {
     let time = wait;
     const own = getComputedStyle($('view')).transform; // which puts it in the middle
     const shifted = (x, y) => ({ transform: `translate(${x}px, ${y}px) ${own === 'none' ? '' : own}` });
-    for (const { object, kind, pose, sound: heardAs, voice } of list) {
+    for (const { object, kind, pose, again, sound: heardAs, voice } of list) {
       const start = time, turn = turns.length;
       if (object && !(scene && [...scene.targets.values()].some((target) => target.object === object))) continue;
       setTimeout(() => {
@@ -1330,22 +1338,25 @@ GameEngine.load().then(() => {
           return;
         }
         const own = [...$('lying').children].find((one) => Number(one.dataset.object) === object), duration = LASTS[kind];
-        const posed = own ? poseOf(own, object, pose) : poseHere(object, pose);
+        const frames = [pose, `${pose}2`].map((name) => (own ? poseOf(own, object, name) : poseHere(object, name))).filter(Boolean);
         const begin = () => {
-          if (turns.length !== turn) { if (posed) posed.remove(); return; }
+          if (turns.length !== turn) { frames.forEach((frame) => frame.remove()); return; }
           play(heardAs, 0, voice);
           if (kind === 'strike') { // it is felt
             $('view').animate([0, 0, -13, 10, -5, 0, 0].map((x, i) => ({ ...shifted(x, i % 2 && x ? 5 : 0), offset: [0, .32, .36, .41, .46, .52, 1][i] })), { duration });
           }
-          if (posed) {
-            const blink = (on) => [[0, 0], ...(POSED[kind] || TWICE).flatMap(([from, to]) => [[from, 0], [from + .02, 1], [to - .02, 1], [to, 0]]), [1, 0]]
+          if (frames.length) {
+            const times = again ? film(frames.length) : (POSED[kind] || TWICE).map(([from, to]) => [from, to, 0]);
+            const blink = (some, on) => [[0, 0], ...some.flatMap(([from, to]) => [[from, 0], [from + .02, 1], [to - .02, 1], [to, 0]]), [1, 0]]
               .map(([offset, seen]) => ({ offset, opacity: seen === on ? 1 : 0 }));
-            const shown = posed.animate(blink(1), { duration, fill: 'both' });
-            shown.onfinish = shown.oncancel = () => posed.remove(); // not by the clock: the animation may begin late
-            if (own) {
-              posed.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
-              own.animate(blink(0), { duration });
-            }
+            frames.forEach((frame, i) => {
+              // One frame stays until the next one is there: no gap between them.
+              const mine = times.filter(([, , which]) => which === i).map(([from, to]) => [from, again && frames.length > 1 ? Math.min(to + .02, .99) : to]);
+              const shown = frame.animate(blink(mine, 1), { duration, fill: 'both' });
+              shown.onfinish = shown.oncancel = () => frame.remove(); // not by the clock: the animation may begin late
+              if (own) frame.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
+            });
+            if (own) own.animate(blink(again && frames.length > 1 ? [[times[0][0], times[times.length - 1][1]]] : times, 0), { duration });
             if (!own) return; // painted in its place: the rest of the picture stays still
           }
           const figure = own || standIn(object);
@@ -1353,7 +1364,9 @@ GameEngine.load().then(() => {
           const done = figure.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
           if (!own) done.onfinish = done.oncancel = () => figure.leave();
         };
-        if (posed) whenPainted(posed, begin); else begin();
+        let waiting = frames.length;
+        frames.forEach((frame) => whenPainted(frame, () => { waiting -= 1; if (!waiting) begin(); }));
+        if (!frames.length) begin();
       }, start);
       time += LASTS[kind] + (tv ? 260 : 60);
     }
@@ -1394,7 +1407,7 @@ GameEngine.load().then(() => {
   }
 
   // Somebody who is painted in the picture, cut out so that they can move. Behind them comes
-  // the picture without them, where there is one.
+  // the picture without them, where there is one. null if nothing of them can be seen.
   function standIn(object) {
     const room = rooms.get(here), index = [...scene.targets].find(([, target]) => target.object === object)[0];
     const at = (room.changes || []).findIndex((change) => change.gone.includes(object)), patch = at >= 0 && $('changes').children[at];
@@ -1402,7 +1415,9 @@ GameEngine.load().then(() => {
     let box;
     if (patch && patch.complete && patch.naturalWidth) box = room.changes[at].box;
     else {
-      const { left, top, width, height } = regionBox(scene.map, scene.width, scene.height, index), scale = data.width / scene.width;
+      const region = regionBox(scene.map, scene.width, scene.height, index), scale = data.width / scene.width;
+      if (!region) return null; // others stand before them
+      const { left, top, width, height } = region;
       box = [left - 2, top - 2, left + width + 2, top + height + 2].map((v) => v * scale);
     }
     const [left, top, right, bottom] = box, width = right - left, height = bottom - top;
