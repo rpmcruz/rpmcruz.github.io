@@ -90,7 +90,7 @@ GameEngine.load().then(() => {
 
   function begin() {
     if (engine) engine.start(state.seed);
-    else engine = new GameEngine(story, { player: data.player, roomsParent: data.roomsParent, seed: state.seed, data: data.engine });
+    else engine = new GameEngine(story, { player: data.player, playerAt: data.playerAt, roomsParent: data.roomsParent, seed: state.seed, data: data.engine });
     remember([]);
     note('', engine.takeOutput());
   }
@@ -171,7 +171,7 @@ GameEngine.load().then(() => {
       if (performance.now() - last < 150) continue;
       $('said').textContent =
         `Going back to where you were… ${Math.round((100 * i) / all.length)}%`;
-      $('box').hidden = false;
+      showBox(true);
       await new Promise((done) => { setTimeout(done, 0); });
       last = performance.now();
     }
@@ -268,8 +268,16 @@ GameEngine.load().then(() => {
 
   // One move back or, after that, forward again.
   function undo(by = -1) {
-    const count = state.history.length + by;
+    const count = moveFrom(state.history.length, by);
     if (count >= 0 && count <= state.history.length + state.ahead.length) turnTo(count);
+  }
+  // To where the player could give a new command: "Wave", "Who do you want to wave to?" and the answer are one move, and
+  // so is everything until the last "Continue".
+  function moveFrom(count, by) {
+    const path = [...turns, ...later];
+    const between = (i) => i > 0 && i < path.length - 1 && (asksWhich(textOf(path[i])) || !path[i + 1].command.trim());
+    do count += by; while (between(count));
+    return count;
   }
 
   function turnTo(count) {
@@ -406,7 +414,7 @@ GameEngine.load().then(() => {
     if (nameless.length) callThings(nameless, [...found.values()]);
     for (const thing of nameless) if (called.has(thing.object)) found.set(thing.object, asCalled(thing));
     // What is in the hand can be dropped; what is in a bag can be taken out.
-    return [...found.values()].map((thing) => (engine.parent(thing.object) !== data.player ? thing : {
+    return [...found.values()].map((thing) => (engine.parent(thing.object) !== engine.player ? thing : {
       ...thing,
       actions: [...thing.actions.filter((a) => !/^(take|get) /.test(a)), `drop ${thing.noun}`],
     }));
@@ -671,7 +679,7 @@ GameEngine.load().then(() => {
       const same = (other) => other === object || (being && spriteOf.get(other) === spriteOf.get(object));
       if (!gone.has(object) && (shows.has(object) || room.things.some((thing) => thing.map && same(thing.object)))) continue;
       // What the player stands on is not always mentioned.
-      if (thingOf.has(object) && (noticed.has(object) || object === engine.parent(data.player) || spokenOf(asCalled(thingOf.get(object)), text))) found.push([object, inside ? holder : 0, isLit(spriteOf.get(object))]);
+      if (thingOf.has(object) && (noticed.has(object) || object === engine.parent(engine.player) || spokenOf(asCalled(thingOf.get(object)), text))) found.push([object, inside ? holder : 0, isLit(spriteOf.get(object))]);
     }
     return found;
   }
@@ -837,10 +845,11 @@ GameEngine.load().then(() => {
   // One for everything, also for the voice of a television (src/lg/app/voice.js): with a second one open, even a silent
   // one, a move took 1.2 to 3.3 seconds there while the voice was made, instead of half a second.
   function openAudio() { audio = window.AUDIO = window.AUDIO || new Sound(); }
+  const LOUD = { effects: 2, music: 1.3 }; // as loud as it gets without a crack: the loudest effect just fits
   const soft = (at, length, loud) => { // begins and ends without a click
     const level = audio.createGain();
     level.gain.setValueAtTime(.0001, at);
-    level.gain.exponentialRampToValueAtTime(loud, at + .008);
+    level.gain.exponentialRampToValueAtTime(loud * LOUD.effects, at + .008);
     level.gain.exponentialRampToValueAtTime(.0001, at + length);
     level.connect(audio.destination);
     return level;
@@ -894,11 +903,11 @@ GameEngine.load().then(() => {
     change: (at) => [0, .11].forEach((after) => { noise(at + after, .05, .28, 'bandpass', 900); tone(at + after, 240, 160, .09, .16, 'triangle'); }),
     sparkle: (at) => [1568, 2093, 1760, 2349, 2637, 3136].forEach((note, i) => tone(at + i * .085, note, note, .5, .07)),
     score: (at) => [523, 659, 784].forEach((note, i) => tone(at + i * .12, note, note, i === 2 ? .5 : .2, .13, 'triangle')),
-    strike: (at) => { noise(at + .42, .14, .6, 'lowpass', 1300); tone(at + .42, 160, 45, .24, .5); },
+    strike: (at) => { noise(at + .42, .14, .36, 'lowpass', 1300); tone(at + .42, 160, 45, .24, .3); },
     quake: (at) => { noise(at, 1.1, 1, 'lowpass', 120); tone(at, 58, 34, 1.1, .4); },
     shake: (at) => [0, .1, .2, .3, .4, .5, .6].forEach((after) => noise(at + after, .06, .8, 'bandpass', 480)),
     clap: (at) => [.1, .48, .86].forEach((after) => noise(at + after, .07, .9, 'bandpass', 1500)),
-    laugh: (at, voice) => [0, .15, .3, .45, .6].forEach((after, i) => ha(at + after, (235 - i * 16) * voice, .5 - i * .06)),
+    laugh: (at, voice) => [0, .15, .3, .45, .6].forEach((after, i) => ha(at + after, (235 - i * 16) * voice, .42 - i * .05)),
     growl: (at, voice) => { noise(at, .8, .8, 'lowpass', 420 * voice); [0, .07, .14, .21, .28, .35, .42, .49, .56, .63].forEach((after, i) => tone(at + after, (92 - i * 3) * voice, 60 * voice, .085, .42, 'sawtooth')); },
     hop: (at) => { tone(at + .06, 200, 480, .17, .16); tone(at + .42, 200, 420, .15, .12); },
     fall: (at) => { tone(at, 520, 130, .5, .12); noise(at + .5, .12, .45, 'lowpass', 500); },
@@ -976,7 +985,7 @@ GameEngine.load().then(() => {
       if (audio.state === 'suspended') audio.resume().then(() => { if (audio.state === 'running') followStory(); }, () => {});
       return;
     }
-    if (!music) music = Music.start(audio, data.genre);
+    if (!music) music = Music.start(audio, data.genre, { loud: LOUD.music });
     const reading = !$('box').hidden;
     // A television first shows what has happened: another music begins when the box is closed. The last one stays open.
     if (!tv || !reading || !mood || atTheEnd()) { music.mood(mood, felt); music.deep(stayed >= LONG); }
@@ -1024,21 +1033,21 @@ GameEngine.load().then(() => {
       const lies = kind === 'thing' && [...$('lying').children].find((other) => other.dataset.object === name);
       if (arrow || lies) {
         const box = (arrow || lies).getBoundingClientRect(), wide = arrow ? 1.7 : 1;
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 18; i++) {
           places.push([(box.left + box.width * (.5 + (Math.random() - .5) * wide) - view.left) / view.width,
             (box.top + box.height * (.5 + (Math.random() - .5) * wide) - view.top) / view.height]);
         }
         if (arrow) {
-          arrow.animate([1, 1.5, .95, 1.25, 1].map((large) => ({ transform: `translate(-50%, -50%) scale(${large})` })), { duration: 1300, easing: 'ease-in-out' });
+          arrow.animate([1, 2.1, .9, 1.7, .95, 1.35, 1].map((large) => ({ transform: `translate(-50%, -50%) scale(${large})` })), { duration: 2200, easing: 'ease-in-out' });
         }
       } else if (kind === 'thing') { // where it is in the picture
         const index = ([...targets].find(([, target]) => String(target.object) === name) || [])[0], extent = extentsOf(map, width).get(index);
-        for (let i = 0; extent && i < 200 && places.length < 14; i++) {
+        for (let i = 0; extent && i < 200 && places.length < 18; i++) {
           const x = extent.left + Math.floor(Math.random() * (extent.right + 1 - extent.left)), y = extent.top + Math.floor(Math.random() * (extent.bottom + 1 - extent.top));
           if (map[y * width + x] === index) places.push([x / width, y / height]);
         }
       }
-      places.forEach(([x, y], i) => sparkle(x, y, view.width * (.022 + .026 * Math.random()), i * 75));
+      places.forEach(([x, y], i) => sparkle(x, y, view.width * (.04 + .04 * Math.random()), i * 90));
     }
     fresh = new Set();
   }
@@ -1049,7 +1058,7 @@ GameEngine.load().then(() => {
     star.innerHTML = '<svg viewBox="-11 -11 22 22" aria-hidden="true"><path d="M0-10Q1.4-1.4 10 0 1.4 1.4 0 10-1.4 1.4-10 0-1.4-1.4 0-10z"/></svg>';
     $('sparks').append(star);
     const shining = star.animate([{ opacity: 0, transform: 'scale(0) rotate(0deg)' }, { opacity: 1, transform: 'scale(1.15) rotate(50deg)', offset: .4 },
-      { opacity: 0, transform: 'scale(0) rotate(110deg)' }], { duration: 760, delay, fill: 'both', easing: 'ease-out' });
+      { opacity: 0, transform: 'scale(0) rotate(110deg)' }], { duration: 1150, delay, fill: 'both', easing: 'ease-out' });
     shining.onfinish = shining.oncancel = () => star.remove();
   }
 
@@ -1306,6 +1315,7 @@ GameEngine.load().then(() => {
   };
   Object.assign(MOVES, { shout: trembling(2.8), clap: [{ transform: 'none' }, { transform: 'none' }], talk: [0, -1.4, 0, -1.1, 0, -1.4, 0, -.8, 0].map((y) => ({ transform: `translateY(${y}%)` })),
     wave: [0, 1.6, -1.6, 1.6, -1.6, 1.6, -1.6, 0].map((turn) => ({ transform: `rotate(${turn}deg)` })), other: [{ transform: 'none' }, { transform: 'none' }] });
+  const GROWS = [1, 1.05, 1, 1.05, 1].map((size) => ({ transform: `scale(${size})` }));
   const LASTS = { strike: 1400, shake: 800, shout: 1800, clap: 1200, wave: 2800, hop: 760, nod: 1900, fall: 900, quake: 1100, talk: 1800, other: 2800 };
   // When the other pose is to be seen, as shares of that time. A blow comes only once, what else people do is seen twice.
   // A movement that goes back and forth is a film of seven frames: the pose, its other end, the pose ... If there is only one
@@ -1361,7 +1371,8 @@ GameEngine.load().then(() => {
           }
           const figure = own || standIn(object);
           if (!figure) return;
-          const done = figure.animate(MOVES[kind], { duration, easing: 'ease-in-out' });
+          // Without a picture of what is behind them, they are still in the picture: then they only grow, which covers that.
+          const done = figure.animate(own || figure.behind ? MOVES[kind] : GROWS, { duration, easing: 'ease-in-out' });
           if (!own) done.onfinish = done.oncancel = () => figure.leave();
         };
         let waiting = frames.length;
@@ -1439,9 +1450,11 @@ GameEngine.load().then(() => {
     put(figure, box);
     $('lying').before(figure);
     if (patch) patch.classList.add('behind');
+    figure.behind = patch;
     figure.leave = () => {
       figure.remove();
-      if (!patch) return;
+      // Who does one thing after the other still needs it: the next figure may be there before this one leaves.
+      if (!patch || [...$('view').querySelectorAll('.acting')].some((one) => one.behind === patch)) return;
       patch.style.transition = 'none'; // at once, not in a slow fade
       patch.classList.remove('behind');
       void patch.offsetWidth;
@@ -2124,7 +2137,7 @@ GameEngine.load().then(() => {
     $('cancel').hidden = idle || !(sentence || asked);
     $('bag').replaceChildren(...bag.map((thing) => bagButton(thing, (element, x, y) => pick(thing, x, y, true))));
     $('bag').classList.toggle('empty', !bag.length);
-    $('count').textContent = bag.length || '';
+    $('count').textContent = bag.length;
     $('sack').setAttribute('aria-label', `What you carry: ${bag.length || 'nothing'}`);
     $('sack').disabled = $('look').disabled = idle || options.length > 0;
     hover(0);
@@ -2277,7 +2290,7 @@ GameEngine.load().then(() => {
 
   function openMenu(thing, x, y) {
     // "Take" is not repeated when "take lamp" is suggested.
-    const inHand = Boolean(thing.object) && engine.parent(thing.object) === data.player;
+    const inHand = Boolean(thing.object) && engine.parent(thing.object) === engine.player;
     const until = performance.now() + (tv ? 150 : 1000);
     const fresh = onlyNew(thing.actions);
     const useful = (verb) => places(verb) === 1 && works(verb, thing, until) && !(inHand && verb === 'take {}') &&
@@ -2379,6 +2392,7 @@ GameEngine.load().then(() => {
     tools.append(tip(other, () => 'Something in the picture'));
     for (const item of tools.children) item.setAttribute('role', 'menuitem');
     $('menu').append(title, tools);
+    tryTools(thing, held);
   }
   // What can be tried with two things. The game must know the words; whether it does any good
   // is not told. First what such a tool is for, or what one does with a person; the rest
@@ -2388,32 +2402,67 @@ GameEngine.load().then(() => {
     dig: /shovel|spade|trowel/, light: /match|lighter|torch|candle|fire|flame/, burn: /match|lighter|torch|candle|fire|flame/, fill: /water|bottle|jug|bucket|can$/,
     cover: /rug|blanket|cloth|sheet|lid|tarp/, clean: /cloth|rag|sponge|brush|water|towel|soap/, inflate: /pump/, fix: /glue|tape|gunk|putty|screwdriver|wrench/, push: /stick|pole/, move: /crowbar|pole|lever/,
     take: /stick|pole|rod$|net$|hook|tongs|tweezers|magnet/, touch: /stick|pole|rod$|magnet/ };
-  // usual: only what such a tool is for.
-  function pairs(target, tool, usual = false) {
+  // usual: only what such a tool is for. The likely ones are the first.
+  function candidates(target, tool, usual = false) {
     const who = spriteOf.get(target.object), being = Boolean(who && who.being), name = tool.name.toLowerCase();
     const first = being ? /^(attack|give|show|throw) / : /^put /;
     const all = [...data.verbs.filter((verb) => places(verb) === 2 && !/ from /.test(verb)).map((verb) => [verb, first.test(verb), tool, target]),
-      ...Object.entries(TOOLS).map(([verb, kind]) => [`${verb} {} with {}`, kind.test(name) || first.test(`${verb} `), target, tool])];
-    const fits = ([verb, , ...two]) => {
-      const command = filled(verb, two.map((one) => one.noun)), reply = ask(command);
-      return reply && !refusals.refused(command, reply);
-    };
-    return all.filter(([verb, main]) => !usual || (main && / with /.test(verb))).filter(fits).map(([verb, main, ...two]) => ({ main: main + (main && / with /.test(verb)), command: filled(verb, two.map((one) => one.noun)),
-      text: capital(filled(verb, two.map((one) => one.name.toLowerCase()))) })).sort((a, b) => b.main - a.main);
+      ...Object.entries(TOOLS).map(([verb, kind]) => [`${verb} {} with {}`, kind.test(name) || first.test(`${verb} `), target, tool])]
+      .filter(([verb, main]) => !usual || (main && / with /.test(verb)))
+      .map(([verb, main, ...two]) => ({ main: main + (main && / with /.test(verb)), command: filled(verb, two.map((one) => one.noun)),
+        text: capital(filled(verb, two.map((one) => one.name.toLowerCase()))) }));
+    return [2, 1, 0].flatMap((main) => all.filter((one) => Number(one.main) === main));
   }
+  const fits = ({ command }) => { const reply = ask(command); return Boolean(reply) && !refusals.refused(command, reply); };
+  const pairs = (target, tool, usual) => candidates(target, tool, usual).filter(fits);
+  // Also the other way round: a hat can be put in water, or filled with it.
+  function bothWays(target, tool, both) {
+    const all = [...candidates(target, tool), ...candidates(tool, target, !both)];
+    return [...all.filter((one) => one.main), ...all.filter((one) => !one.main)];
+  }
+  // Tried before one of the tools is chosen: a television needs seconds for all of them.
+  function tryTools(thing, held) {
+    const all = held.map((tool) => bothWays(thing, tool, false)), left = [true, false].flatMap((main) => all.flatMap((some) => some.filter((one) => Boolean(one.main) === main)));
+    inMenu(() => { const pair = left.shift(); if (pair) fits(pair); return left.length > 0; });
+  }
+  // Goes on in quiet moments, a little at a time, as long as this menu is there. step(): whether there is more.
+  function inMenu(step, after = () => {}) {
+    const menu = $('menu'), mine = menu.firstChild, turn = turns.length;
+    const wanted = () => !menu.hidden && menu.contains(mine) && turns.length === turn;
+    const go = () => {
+      let more = true;
+      for (const until = performance.now() + 30; more && performance.now() < until;) more = step();
+      after(!more);
+      if (more) whenIdle(go, wanted);
+    };
+    whenIdle(go, wanted);
+  }
+  // The first ones that the game understands are shown at once, and the others below them as they are found.
   function openPair(target, tool, both, x, y) {
-    // Also the other way round: a hat can be put in water, or filled with it.
-    let found = [...pairs(target, tool), ...pairs(tool, target, !both)];
-    if (!found.length) {
-      found = [{ main: 1, command: `put ${tool.noun} in ${target.noun}`, text: `Put ${tool.name.toLowerCase()} in ${target.name.toLowerCase()}` }];
-    }
-    const [main, rest] = [true, false].map((one) => found.filter((pair) => Boolean(pair.main) === one).map(({ command, text }) => {
+    const left = bothWays(target, tool, both), found = [], later = [], until = performance.now() + (tv ? 150 : 300);
+    let likely = false;
+    const add = ({ main, command, text }) => {
       const element = button(text, () => act(command));
       element.dataset.command = command;
-      return element;
-    }));
-    fillMenu(`${tool.name} + ${target.name.toLowerCase()}`, main.length ? main : rest, [], main.length ? rest : []);
+      if (!found.length) likely = Boolean(main);
+      (Boolean(main) === likely ? found : later).push(element);
+    };
+    const step = () => { const pair = left.shift(); if (pair && fits(pair)) add(pair); return left.length > 0; };
+    while (left.length && (!found.length || performance.now() < until)) step();
+    if (!found.length) {
+      add({ main: 1, command: `put ${tool.noun} in ${target.noun}`, text: `Put ${tool.name.toLowerCase()} in ${target.name.toLowerCase()}` });
+    }
+    let shown = found.length;
+    fillMenu(`${tool.name} + ${target.name.toLowerCase()}`, [...found], [], left.length ? [] : later);
     place($('menu'), x, y);
+    if (left.length) inMenu(step, (done) => {
+      const more = [...found.slice(shown), ...(done && later.length ? [chipsOf([], later)] : [])];
+      shown = found.length;
+      if (!more.length) return;
+      $('menu').append(...more);
+      for (const item of $('menu').querySelectorAll('button')) item.setAttribute('role', 'menuitem');
+      place($('menu'), x, y);
+    });
   }
 
   // A thing in the hand, large, and what the game says about it. Looking takes no turn.
@@ -2433,23 +2482,23 @@ GameEngine.load().then(() => {
     }
     if (drawing) title.before(drawing);
   }
+  function chipsOf(chips, later) {
+    const menu = $('menu'), group = document.createElement('div');
+    group.className = 'chips';
+    group.append(...chips, ...(later.length ? [button('More…', () => {
+      group.replaceChildren(...chips, ...later);
+      later.forEach((item) => item.setAttribute('role', 'menuitem'));
+      const box = menu.getBoundingClientRect();
+      place(menu, box.left, box.top);
+      later[0].focus({ preventScroll: true });
+    })] : []));
+    return group;
+  }
   function fillMenu(name, suggested, chips, later) {
     const menu = $('menu');
     const title = document.createElement('p');
     title.textContent = capital(name);
-    const group = document.createElement('div');
-    group.className = 'chips';
-    if (later.length) {
-      chips.push(button('More…', () => {
-        group.replaceChildren(...chips.slice(0, -1), ...later);
-        later.forEach((item) => item.setAttribute('role', 'menuitem'));
-        const box = menu.getBoundingClientRect();
-        place(menu, box.left, box.top);
-        later[0].focus({ preventScroll: true });
-      }));
-    }
-    group.append(...chips);
-    menu.replaceChildren(title, ...suggested, ...(chips.length ? [group] : []));
+    menu.replaceChildren(title, ...suggested, ...(chips.length || later.length ? [chipsOf(chips, later)] : []));
     for (const item of menu.querySelectorAll('button')) item.setAttribute('role', 'menuitem');
     menu.hidden = false;
     $('label').hidden = true;
@@ -2870,14 +2919,19 @@ GameEngine.load().then(() => {
     if (engine.error) $('said').textContent = `The game stopped: ${engine.error}.`;
     if ($('icon').firstChild !== told.icon) $('icon').replaceChildren(...(told.icon ? [told.icon] : []));
     $('box').classList.toggle('long', $('said').textContent.length > 260);
-    $('box').hidden = !(told.lines.length || asksKey || over);
+    showBox(told.lines.length || asksKey || over);
+  }
+  // First what has happened, then where to go: the arrows come when the box is closed.
+  function showBox(open) {
+    $('box').hidden = !open;
+    $('arrows').classList.toggle('later', Boolean(open));
   }
   // Whether there was one to close.
   function closeBox() {
     const open = !$('box').hidden && !state.text && engine.waiting === 'line';
     if (open) {
       const under = told && told.under;
-      $('box').hidden = true;
+      showBox(false);
       told = null;
       hush();
       if (under) backTo(under); else glitter();
@@ -3052,7 +3106,8 @@ GameEngine.load().then(() => {
     const nameOf = (turn) => (rooms.has(turn.room) ? rooms.get(turn.room).name : turn === path[0] ? 'The beginning' : 'Elsewhere');
     cards.replaceChildren();
     if (now) {
-      const before = card(path[now - 1], now - 1, 'One move back', `Before “${path[now].command || 'Continue'}”`);
+      const back = moveFrom(now, -1);
+      const before = card(path[back], back, 'One move back', `Before “${path[back + 1].command || 'Continue'}”`);
       before.classList.add('one');
       cards.append(before);
     }
@@ -3087,7 +3142,7 @@ GameEngine.load().then(() => {
   function clearBox() {
     if (walking) walking();
     told = null;
-    $('box').hidden = true;
+    showBox(false);
     hush();
   }
 

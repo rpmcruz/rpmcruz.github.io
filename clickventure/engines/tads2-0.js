@@ -5,11 +5,12 @@
 // Runs a game. Each format has a subclass called GameEngine in engines/FORMAT/engine.js,
 // which provides the methods that throw here.
 class Engine {
-  // options: the player's object, the object that holds all rooms (or 0), the seed for
-  // chance, and what the format's Python class gave in page_data().
+  // options: the player's object, the variables that say who that is now, the object that holds all
+  // rooms (or 0), the seed for chance, and what the format's Python class gave in page_data().
   constructor(story, options) {
     this.story = story; // Uint8Array
-    this.player = options.player;
+    this.usual = options.player;
+    this.playerAt = options.playerAt || [];
     this.roomsParent = options.roomsParent || 0;
     this.data = options.data || {};
     this.start(options.seed);
@@ -48,7 +49,22 @@ class Engine {
   // its row in what marks() gives in the format's Python class.
   mark(object, index) { throw new Error('not written'); }
 
+  // The object that a variable of the game points to, or 0: entry `variable` of what pointers() gives there.
+  pointer(variable) { return 0; }
+
   // ---- the same for all formats
+
+  // Who the player is: whom all of these variables point to. In a memory or a dream that may be somebody
+  // else, elsewhere.
+  get player() {
+    let who = 0;
+    for (const variable of this.playerAt) {
+      const one = this.pointer(variable);
+      if (!one || (who && one !== who)) return this.usual;
+      who = one;
+    }
+    return who || this.usual;
+  }
 
   // The reply to a command that is not really given: afterwards the game is as before.
   // Used to find out which words the game understands. If the command would change what
@@ -98,7 +114,7 @@ class Engine {
   }
 
   isCarried(object) { return this.contains(this.player, object); }
-  isInRoom(object, room) { return this.contains(room, object) && !this.isCarried(object); }
+  isInRoom(object, room) { return object !== this.player && this.contains(room, object) && !this.isCarried(object); }
 }
 
 // Recognises the game's own ways of saying "I did not understand that", which were
@@ -334,5 +350,6 @@ class GameEngine extends GlkInterpreter {
   parent(object) {
     return object ? this.data.objects.indexOf(this.wasm.vm_parent(this.data.objects[object - 1])) + 1 : 0;
   }
+  pointer(variable) { return variable === 1 ? this.data.objects.indexOf(this.wasm.vm_player()) + 1 : 0; }
   mark(object, index) { return this.wasm.vm_true(this.data.objects[object - 1], this.data.switches[index]); }
 }

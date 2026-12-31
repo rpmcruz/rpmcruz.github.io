@@ -103,9 +103,10 @@ body.text #swap .drawn { display: block; }
 #sparks { position: absolute; inset: 0; pointer-events: none; }
 .spark { position: absolute; opacity: 0; }
 .spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.spark path { fill: #fffbe2; stroke: #a35a00; stroke-width: .9; stroke-linejoin: round; }
+.spark path { fill: #fff6b8; stroke: #a35a00; stroke-width: 1.1; stroke-linejoin: round; }
 /* Arrows to the exits, lying on the ground of the picture. */
 #arrows { position: absolute; inset: 0; pointer-events: none; }
+#arrows.later { visibility: hidden; }
 .arrow {
   all: unset; position: absolute; transform: translate(-50%, -50%); cursor: pointer; pointer-events: auto; opacity: .9;
   perspective: 260px; filter: drop-shadow(0 3px 0 #6b0f0b) drop-shadow(0 5px 5px rgba(0, 0, 0, .55)); transition: opacity .15s;
@@ -150,7 +151,7 @@ body.text #swap .drawn { display: block; }
 #name:not(:empty) + #inner { padding-top: 16px; }
 #inner {
   flex: 0 1 auto; min-height: 0; border: 3px solid #a8201a; padding: 12px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr);
-  gap: 0 16px; align-items: center; min-width: 190px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a8201a transparent;
+  gap: 0 16px; align-items: start; min-width: 190px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a8201a transparent;
 }
 #said {
   grid-column: 2; color: var(--ink); font: 23px/1.2 var(--arcade); letter-spacing: .01em;

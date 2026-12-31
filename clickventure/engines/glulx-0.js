@@ -5,11 +5,12 @@
 // Runs a game. Each format has a subclass called GameEngine in engines/FORMAT/engine.js,
 // which provides the methods that throw here.
 class Engine {
-  // options: the player's object, the object that holds all rooms (or 0), the seed for
-  // chance, and what the format's Python class gave in page_data().
+  // options: the player's object, the variables that say who that is now, the object that holds all
+  // rooms (or 0), the seed for chance, and what the format's Python class gave in page_data().
   constructor(story, options) {
     this.story = story; // Uint8Array
-    this.player = options.player;
+    this.usual = options.player;
+    this.playerAt = options.playerAt || [];
     this.roomsParent = options.roomsParent || 0;
     this.data = options.data || {};
     this.start(options.seed);
@@ -48,7 +49,22 @@ class Engine {
   // its row in what marks() gives in the format's Python class.
   mark(object, index) { throw new Error('not written'); }
 
+  // The object that a variable of the game points to, or 0: entry `variable` of what pointers() gives there.
+  pointer(variable) { return 0; }
+
   // ---- the same for all formats
+
+  // Who the player is: whom all of these variables point to. In a memory or a dream that may be somebody
+  // else, elsewhere.
+  get player() {
+    let who = 0;
+    for (const variable of this.playerAt) {
+      const one = this.pointer(variable);
+      if (!one || (who && one !== who)) return this.usual;
+      who = one;
+    }
+    return who || this.usual;
+  }
 
   // The reply to a command that is not really given: afterwards the game is as before.
   // Used to find out which words the game understands. If the command would change what
@@ -98,7 +114,7 @@ class Engine {
   }
 
   isCarried(object) { return this.contains(this.player, object); }
-  isInRoom(object, room) { return this.contains(room, object) && !this.isCarried(object); }
+  isInRoom(object, room) { return object !== this.player && this.contains(room, object) && !this.isCarried(object); }
 }
 
 // Recognises the game's own ways of saying "I did not understand that", which were
@@ -331,11 +347,12 @@ class GlkInterpreter extends Engine {
 GlkInterpreter.EXIT = {}; // thrown when the interpreter ends the program
 // Glulx: the interpreter Git. See engines/glulx/__init__.py for how Inform keeps objects.
 class GameEngine extends GlkInterpreter {
-  parent(object) {
-    if (!object) return 0;
-    const { objects, size, count, parent } = this.data, numbers = this.numbers();
-    const game = numbers.getUint32(this.wasm.vm_memory(), true);
-    const place = numbers.getUint32(game + objects + size * (object - 1) + parent) - objects;
+  parent(object) { return object ? this.objectAt(this.data.objects + this.data.size * (object - 1) + this.data.parent) : 0; }
+  pointer(variable) { return this.objectAt(this.data.ram + 4 * variable); }
+  // The object whose address stands there in the game's memory.
+  objectAt(address) {
+    const { objects, size, count } = this.data, numbers = this.numbers();
+    const place = numbers.getUint32(numbers.getUint32(this.wasm.vm_memory(), true) + address) - objects;
     return place >= 0 && place % size === 0 && place / size < count ? place / size + 1 : 0;
   }
   mark(object, index) {
