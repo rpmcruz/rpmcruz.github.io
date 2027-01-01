@@ -303,6 +303,7 @@ GameEngine.load().then(() => {
     offered.clear();
     later = [];
     counted = 0;
+    inCorner = null;
     replay();
     feared = 0;
     show(true);
@@ -3204,10 +3205,19 @@ GameEngine.load().then(() => {
     if (data.score) countPoints(grid, over);
     showProgress(grid);
   }
+  let inCorner = null, atFirst = 0, telling = 0; // the score on the page, and how many turns there were when it was opened
   function showProgress(grid) {
-    $('score').textContent = score(grid);
-    $('progress').textContent = progress();
-    $('status').textContent = [placeName(), score(grid), progress()].filter(Boolean).join('  ·  ');
+    const now = score(grid), share = progress();
+    $('progress').textContent = share && `(${state.progress}%)`;
+    $('status').textContent = [placeName(), now, share].filter(Boolean).join('  ·  ');
+    if (inCorner === null) atFirst = turns.length;
+    else if (now && now !== inCorner && turns.length !== atFirst) { // in the place of the name, for a moment
+      $('score').textContent = now;
+      $('bar').classList.add('scored');
+      clearTimeout(telling);
+      telling = setTimeout(() => $('bar').classList.remove('scored'), 4000);
+    }
+    inCorner = now;
   }
 
   // "Score: 10  Moves: 3" from the game's own status line, when it has one.
@@ -3291,7 +3301,7 @@ GameEngine.load().then(() => {
     $('typed').focus();
   }
 
-  // Pictures or text: the button at the right end of the title swaps them.
+  // Pictures or text: the button in the upper right corner swaps them.
   function showMode() {
     const { text } = state, name = text ? 'Pictures instead of text' : 'Text instead of pictures';
     document.body.classList.toggle('text', text);

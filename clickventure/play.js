@@ -8,7 +8,8 @@
   document.title = bar.textContent = title;
 
   const games = document.createElement('a');
-  Object.assign(games, { id: 'games', href: 'index.html', textContent: '‹ Games', title: 'All games. Yours is saved after every move' });
+  Object.assign(games, { id: 'games', href: 'index.html', textContent: '‹', title: 'All games. Yours is saved after every move' });
+  games.setAttribute('aria-label', 'All games');
   $('bar').prepend(games);
 
   const loading = document.createElement('section');
