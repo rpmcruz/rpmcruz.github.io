@@ -315,7 +315,8 @@ class GlkInterpreter extends Engine {
 
   // Styles come as "\1" and a digit, see host.c.
   takeOutput() {
-    const text = new TextDecoder().decode(new Uint8Array(this.bytes)), output = [];
+    // What the interpreter says about itself is not the story: "Glk library error: unable to open file".
+    const text = new TextDecoder().decode(new Uint8Array(this.bytes)).replace(/Glk library error: .*\n?/g, ''), output = [];
     if (this.bytes.length) this.kept = null;
     this.bytes = [];
     for (const [i, part] of text.split('\u0001').entries()) {
